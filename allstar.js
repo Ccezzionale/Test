@@ -39,7 +39,8 @@ const ALLSTAR_MASCOT_ASSETS = {
   rabiot: "assets/allstar-mascots/rabiot.webp?v=allstar9-20261030-fix-contrast-assets-v3",
   dimarco: "assets/allstar-mascots/dimarco.webp?v=allstar9-20261030-fix-contrast-assets-v3",
   douvikas: "assets/allstar-mascots/douvikas.webp?v=allstar10-20261109-douvikas-v1",
-  pulisic: "assets/allstar-mascots/pulisic.webp?v=20261110-pulisic-v1"
+  pulisic: "assets/allstar-mascots/pulisic.webp?v=20261110-pulisic-v1",
+  moreira: "assets/allstar-mascots/moreira.webp?v=20261203-moreira-v1"
 };
 
 const ALLSTAR_PLAYER_MASCOTS = [
@@ -53,7 +54,8 @@ const ALLSTAR_PLAYER_MASCOTS = [
   { tokens: ["rabiot"], asset: ALLSTAR_MASCOT_ASSETS.rabiot, title: "Rabiot" },
   { tokens: ["dimarco", "di marco"], asset: ALLSTAR_MASCOT_ASSETS.dimarco, title: "Dimarco" },
   { tokens: ["douvikas", "tasos douvikas", "anastasios douvikas"], asset: ALLSTAR_MASCOT_ASSETS.douvikas, title: "Douvikas" },
-  { tokens: ["pulisic", "christian pulisic"], asset: ALLSTAR_MASCOT_ASSETS.pulisic, title: "Pulisic" }
+  { tokens: ["pulisic", "christian pulisic"], asset: ALLSTAR_MASCOT_ASSETS.pulisic, title: "Pulisic" },
+  { tokens: ["moreira", "moreira d", "diego moreira", "moreira diego", "d moreira"], asset: ALLSTAR_MASCOT_ASSETS.moreira, title: "Moreira" }
 ];
 const ALLSTAR_TIME_ZONE = "Europe/Brussels";
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -275,6 +277,15 @@ function getMascotEntryForPlayer(player) {
   // Pulisic: solo il calciatore del Milan, non un eventuale omonimo.
   if (club === "milan" && (key === "pulisic" || key.startsWith("pulisic ") || key === "christian pulisic")) {
     return ALLSTAR_PLAYER_MASCOTS.find((entry) => entry.title === "Pulisic");
+  }
+
+  // Moreira: solo il calciatore del Milan, non eventuali omonimi.
+  if ((club === "milan" || club === "ac milan" || club === "a.c. milan") && (
+    key === "moreira" || key === "moreira d" || key === "d moreira" ||
+    key === "diego moreira" || key === "moreira diego" ||
+    key.startsWith("diego moreira ") || key.startsWith("moreira diego ")
+  )) {
+    return ALLSTAR_PLAYER_MASCOTS.find((entry) => entry.title === "Moreira");
   }
 
   const simpleKeys = [
