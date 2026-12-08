@@ -181,6 +181,7 @@ function buildSlides(){
  const prev=lastIn(code)||(code==="Unificata"?lastIn(state.team.conf):null);
  if(prev)state.slides.push({home:canon(prev.Team),away:canon(prev.Opponent),gw:Number(prev.GW),competition:prev.Conference,kind:"previous",score:[goals(prev.PointsFor),goals(prev.PointsAgainst)],result:result(prev)});
  const now=fixture(code,gw,name);if(now)state.slides.push({...now,kind:"current"});
+ else if(prev)state.slides.push({kind:"current",empty:true});
  const next=fixture(code,gw?gw+1:null,name);if(next)state.slides.push({...next,kind:"next"});
  state.index=Math.max(0,state.slides.findIndex(x=>x.kind==="current"));
 }
@@ -219,7 +220,8 @@ function drawMatch(){
  $("stage-special").hidden=true;$("stage-personal").hidden=false;$("fixture-control").hidden=false;
  set("stage-competition",confName(c).toUpperCase());
  set("stage-match-title",state.team?.name||"La tua squadra");
- if(!item){
+ set("matchday-mark",item?.kind==="previous"?"PARTITA PRECEDENTE":item?.kind==="next"?"PARTITA SUCCESSIVA":"PARTITA ATTUALE");
+ if(!item||item.empty){
   set("stage-round","IN ATTESA");showMatchdayImage("stage-left-logo",{src:logo(state.team?.name),fallback:"icon-192.png",className:"is-logo",alt:"Logo squadra"});showMatchdayImage("stage-right-logo",{src:"icon-192.png",fallback:"icon-192.png",className:"is-logo",alt:"Calendario in aggiornamento"});
   set("stage-left-name",state.team?.name||"La tua squadra");set("stage-right-name","Calendario in aggiornamento");
   set("stage-match-title","Prossima sfida in aggiornamento");
