@@ -466,6 +466,7 @@ function matchCenterUrl(slide, competitionCode) {
 }
 
 function matchSlideMarkup(slide, competitionLabel, competitionCode) {
+  if (slide.empty) return `<article class="match-carousel-slide is-current" data-match-kind="current"><div class="match-carousel-card match-carousel-empty"><strong>Calendario in aggiornamento</strong><span>La prossima partita comparirà qui appena disponibile.</span></div></article>`;
   competitionCode = slide.competition || competitionCode;
   competitionLabel = slide.competition ? conferenceLabel(competitionCode) : competitionLabel;
   const stateClass = slide.kind === "previous" ? "is-previous" : slide.kind === "next" ? "is-next" : "is-current";
@@ -618,6 +619,7 @@ function renderMatchCarousel(context, rows) {
       ranking: matchRankingText(currentFixture, standings)
     });
   }
+  if (!currentFixture && previousMatch) slides.push({ kind: "current", empty: true });
   if (nextFixture && nextGw) {
     slides.push({
       kind: "next",
@@ -646,7 +648,7 @@ function renderMatchCarousel(context, rows) {
   track.innerHTML = slides.map(slide => matchSlideMarkup(slide, competitionLabel, competitionCode)).join("");
   setupMatchCarouselImageFallbacks();
   roundsEl.innerHTML = slides.map((slide, index) => `
-    <button type="button" class="match-carousel-round" data-index="${index}" aria-label="Vai alla giornata ${slide.gw}">G${slide.gw}</button>`
+    <button type="button" class="match-carousel-round" data-index="${index}" aria-label="${slide.empty ? "Calendario in aggiornamento" : `Vai alla giornata ${slide.gw}`}">${slide.empty ? "–" : `G${slide.gw}`}</button>`
   ).join("");
   dotsEl.innerHTML = slides.map(() => '<span class="match-carousel-dot"></span>').join("");
 
@@ -1656,6 +1658,7 @@ function desktopFunBuildLeagueSlides(context, rows) {
       ranking: matchRankingText(currentFixture, standings)
     });
   }
+  if (!currentFixture && previousMatch) slides.push({ kind: "current", empty: true });
   if (nextFixture && nextGw) {
     slides.push({
       kind: "next",
@@ -1671,6 +1674,7 @@ function desktopFunBuildLeagueSlides(context, rows) {
 }
 
 function desktopFunPersonalSlideMarkup(slide, competitionCode, competitionLabel) {
+  if (slide.empty) return `<div class="desktop-fun-loading">Calendario della tua squadra in aggiornamento. La prossima partita comparirà appena disponibile.</div>`;
   competitionCode = slide.competition || competitionCode;
   competitionLabel = slide.competition ? conferenceLabel(competitionCode) : competitionLabel;
   const homeVisual = matchCarouselTeamVisual(slide, slide.home, "home");
@@ -1738,7 +1742,7 @@ function renderDesktopFunPersonalLeague(context, rows, requestedIndex = null) {
 
   rounds.innerHTML = desktopFunLeagueSlides.map((slide, index) => {
     const label = slide.kind === "previous" ? "Precedente" : slide.kind === "next" ? "Successiva" : "Attuale";
-    return `<button type="button" data-index="${index}"><small>${label}</small><strong>G${slide.gw}</strong></button>`;
+    return `<button type="button" data-index="${index}"><small>${label}</small><strong>${slide.empty ? "–" : `G${slide.gw}`}</strong></button>`;
   }).join("");
   rounds.querySelectorAll('button').forEach((button, index) => button.addEventListener('click', () => paint(index)));
   paint(desktopFunLeagueActiveIndex);
