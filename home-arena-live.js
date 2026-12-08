@@ -69,7 +69,7 @@ const logo = name => info(name)?.logo||"icon-192.png";
 const goals = pts => num(pts)<66?0:1+Math.floor((num(pts)-66)/6);
 const done = row => ["V","N","P"].includes(String(row?.Result||"").toUpperCase())||num(row?.PointsFor)!==0||num(row?.PointsAgainst)!==0;
 const result = row => ["V","N","P"].includes(String(row?.Result||"").toUpperCase())?String(row.Result).toUpperCase():goals(row.PointsFor)>goals(row.PointsAgainst)?"V":goals(row.PointsFor)<goals(row.PointsAgainst)?"P":"N";
-const confOf = s => String(s||"").toLowerCase().includes("championship")?"Conf B":"Conf A";
+const confOf = s => /championship|^conf b$/i.test(String(s||"").trim())?"Conf B":"Conf A";
 const confName = code => code==="Conf B"?"Conference Championship":code==="Unificata"?"Round Robin":"Conference League";
 const set = (id,v) => { if($(id)) $(id).textContent=v; };
 const img = (id,src,alt="") => {if($(id)){$(id).src=src;$(id).alt=alt;}};
@@ -173,10 +173,13 @@ function identity(){
 function buildSlides(){
  state.slides=[];if(!state.team)return;
  const code=codeNow(),name=state.team.name,gw=round(code);
- const past=completed(code).filter(r=>norm(r.Team)===norm(name))
-  .sort((a,b)=>(Number(a.GW_Stagionale)||Number(a.GW)||0)-(Number(b.GW_Stagionale)||Number(b.GW)||0));
- const prev=past.at(-1);
- if(prev)state.slides.push({home:canon(prev.Team),away:canon(prev.Opponent),gw:Number(prev.GW),kind:"previous",score:[goals(prev.PointsFor),goals(prev.PointsAgainst)],result:result(prev)});
+ // At the phase change, retain the last Conference result until a Round Robin result exists.
+ const lastIn=competition=>state.rows.filter(r=>r.Conference===competition
+  &&String(r.Phase||"Regular").trim().toLowerCase()==="regular"
+  &&norm(r.Team)===norm(name)&&done(r))
+  .sort((a,b)=>(Number(a.GW_Stagionale)||Number(a.GW)||0)-(Number(b.GW_Stagionale)||Number(b.GW)||0)).at(-1);
+ const prev=lastIn(code)||(code==="Unificata"?lastIn(state.team.conf):null);
+ if(prev)state.slides.push({home:canon(prev.Team),away:canon(prev.Opponent),gw:Number(prev.GW),competition:prev.Conference,kind:"previous",score:[goals(prev.PointsFor),goals(prev.PointsAgainst)],result:result(prev)});
  const now=fixture(code,gw,name);if(now)state.slides.push({...now,kind:"current"});
  const next=fixture(code,gw?gw+1:null,name);if(next)state.slides.push({...next,kind:"next"});
  state.index=Math.max(0,state.slides.findIndex(x=>x.kind==="current"));
@@ -212,7 +215,7 @@ function showMatchdayImage(id,visual){
  element.src=visual.src;
 }
 function drawMatch(){
- const c=codeNow(),item=state.slides[state.index];
+ const item=state.slides[state.index],c=item?.competition||codeNow();
  $("stage-special").hidden=true;$("stage-personal").hidden=false;$("fixture-control").hidden=false;
  set("stage-competition",confName(c).toUpperCase());
  set("stage-match-title",state.team?.name||"La tua squadra");
