@@ -17,6 +17,8 @@ const ALLOWED_URLS = new Set([
   'regolamento.html',
   'allstar.html',
   'crashoutcup.html',
+  'hall-of-fame.html',
+  'hall-of-fame.html#albo',
 ])
 
 const ALLOWED_NOTIFICATION_TYPES = new Set([
