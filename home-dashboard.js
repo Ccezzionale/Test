@@ -425,6 +425,21 @@ function completedMatchForTeamAndRound(rows, conferenceCode, gw, teamName) {
   };
 }
 
+// At the Conference/Round Robin boundary, use the last actual league result
+// and carry its original competition through to the report link and label.
+function previousLeagueMatch(rows, competitionCode, team) {
+  const regularRows = rows.filter(row => String(row.Phase || "Regular").trim().toLowerCase() === "regular");
+  const lastIn = code => {
+    const past = completedRowsFor(regularRows, code)
+      .filter(row => normalizeTeamName(row.Team) === normalizeTeamName(team.name))
+      .sort((a, b) => (Number(a.GW_Stagionale) || Number(a.GW) || 0) - (Number(b.GW_Stagionale) || Number(b.GW) || 0));
+    const last = past.at(-1);
+    const match = last && completedMatchForTeamAndRound(regularRows, code, Number(last.GW), team.name);
+    return match ? { ...match, competition: code } : null;
+  };
+  return lastIn(competitionCode) || (competitionCode === "Unificata" ? lastIn(conferenceCodeFromLabel(team.conference)) : null);
+}
+
 function matchRankingText(fixture, standings) {
   if (!fixture) return "";
   const positionMap = new Map(standings.map((row, index) => [normalizeTeamName(row.squadra), index + 1]));
@@ -451,6 +466,8 @@ function matchCenterUrl(slide, competitionCode) {
 }
 
 function matchSlideMarkup(slide, competitionLabel, competitionCode) {
+  competitionCode = slide.competition || competitionCode;
+  competitionLabel = slide.competition ? conferenceLabel(competitionCode) : competitionLabel;
   const stateClass = slide.kind === "previous" ? "is-previous" : slide.kind === "next" ? "is-next" : "is-current";
   const statusLabel = slide.kind === "previous" ? "Precedente" : slide.kind === "next" ? "Successivo" : "Attuale";
   const middle = slide.completed
@@ -578,12 +595,7 @@ function renderMatchCarousel(context, rows) {
   const standings = buildStandings(completedRowsFor(rows, competitionCode));
   const currentGw = nextRoundForConference(rows, competitionCode);
 
-  const completedTeamRows = completedRowsFor(rows, competitionCode)
-    .filter(row => normalizeTeamName(row.Team) === normalizeTeamName(context.team.name))
-    .sort((a, b) => (Number(a.GW_Stagionale) || Number(a.GW) || 0) - (Number(b.GW_Stagionale) || Number(b.GW) || 0));
-
-  const previousGw = completedTeamRows.length ? Number(completedTeamRows[completedTeamRows.length - 1].GW) : null;
-  const previousMatch = completedMatchForTeamAndRound(rows, competitionCode, previousGw, context.team.name);
+  const previousMatch = previousLeagueMatch(rows, competitionCode, context.team);
   const currentFixture = fixtureForTeamAndRound(rows, competitionCode, currentGw, context.team.name);
   const nextGw = currentGw ? currentGw + 1 : null;
   const nextFixture = fixtureForTeamAndRound(rows, competitionCode, nextGw, context.team.name);
@@ -1627,12 +1639,7 @@ function desktopFunBuildLeagueSlides(context, rows) {
   const standings = buildStandings(completedRowsFor(rows, competitionCode));
   const currentGw = nextRoundForConference(rows, competitionCode);
 
-  const completedTeamRows = completedRowsFor(rows, competitionCode)
-    .filter(row => normalizeTeamName(row.Team) === normalizeTeamName(context.team.name))
-    .sort((a, b) => (Number(a.GW_Stagionale) || Number(a.GW) || 0) - (Number(b.GW_Stagionale) || Number(b.GW) || 0));
-
-  const previousGw = completedTeamRows.length ? Number(completedTeamRows[completedTeamRows.length - 1].GW) : null;
-  const previousMatch = completedMatchForTeamAndRound(rows, competitionCode, previousGw, context.team.name);
+  const previousMatch = previousLeagueMatch(rows, competitionCode, context.team);
   const currentFixture = fixtureForTeamAndRound(rows, competitionCode, currentGw, context.team.name);
   const nextGw = currentGw ? currentGw + 1 : null;
   const nextFixture = fixtureForTeamAndRound(rows, competitionCode, nextGw, context.team.name);
@@ -1664,6 +1671,8 @@ function desktopFunBuildLeagueSlides(context, rows) {
 }
 
 function desktopFunPersonalSlideMarkup(slide, competitionCode, competitionLabel) {
+  competitionCode = slide.competition || competitionCode;
+  competitionLabel = slide.competition ? conferenceLabel(competitionCode) : competitionLabel;
   const homeVisual = matchCarouselTeamVisual(slide, slide.home, "home");
   const awayVisual = matchCarouselTeamVisual(slide, slide.away, "away");
   const status = slide.kind === "previous" ? "ULTIMO RISULTATO" : slide.kind === "next" ? "PROSSIMO TURNO" : "PARTITA ATTUALE";
