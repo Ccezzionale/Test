@@ -1,6 +1,7 @@
 /* Matchday Central V2 · isolated read-only prototype */
 import { supabase } from "./supabase.js";
 import { loadResultsRows } from "./results-source.js";
+import { loadHomeCalendar, calendarRound, calendarFixtures } from "./home-calendar.js?v=20261209";
 const squadreBase = [
   { nome: "Atlético Leon", logo: "img/Atlético Leon.webp", shirt: "img/maglie/leon-mascotte.webp", mascotWin: "img/maglie/leon-mascotte-win.webp", mascotDraw: "img/maglie/leon-mascotte-draw.webp", mascotLoss: "img/maglie/leon-mascotte-loss.webp", coach: "Coach Leo e Anthony" },
   { nome: "Bayern Christiansen", logo: "img/Bayern Christiansen.webp", shirt: "img/maglie/bayern-mascotte.webp", mascotWin: "img/maglie/bayern-mascotte-win.webp", mascotDraw: "img/maglie/bayern-mascotte-draw.webp", mascotLoss: "img/maglie/bayern-mascotte-loss.webp", coach: "Coach Christian" },
@@ -74,7 +75,7 @@ const confName = code => code==="Conf B"?"Conference Championship":code==="Unifi
 const set = (id,v) => { if($(id)) $(id).textContent=v; };
 const img = (id,src,alt="") => {if($(id)){$(id).src=src;$(id).alt=alt;}};
 const href = (f,code) => "match.html?"+new URLSearchParams({home:f.home,away:f.away,gw:String(f.gw),competition:code});
-const state = {team:null,rows:[],phase:"",standings:{},slides:[],index:0,view:"league",cupStatus:{},demoAllActive:false};
+const state = {team:null,rows:[],calendar:[],phase:"",standings:{},slides:[],index:0,view:"league",cupStatus:{},demoAllActive:false};
 function completed(code){
  const used=new Set();
  const isSeasonTotal=code==="Totale";
@@ -140,18 +141,22 @@ function table(code){
  return [...all.values()].sort((a,b)=>b.pt-a.pt||b.mp-a.mp||b.gf-a.gf||a.gs-b.gs||a.name.localeCompare(b.name));
 }
 function codeNow(){
- const phase=String(state.phase||"").toLowerCase();
- return ["round_robin","round robin"].includes(phase)||state.rows.some(r=>r.Conference==="Unificata"&&done(r))?"Unificata":state.team?.conf||"Conf A";
+ const phase=String(state.phase||"").trim().toLowerCase().replace(/[\s-]+/g,"_");
+ return ["round_robin","roundrobin"].includes(phase)||state.rows.some(r=>r.Conference==="Unificata"&&done(r))?"Unificata":state.team?.conf||"Conf A";
 }
 function standing(name,code){return (state.standings[code]||[]).findIndex(t=>norm(t.name)===norm(name))+1;}
 function round(code){
  const completedGws=completed(code).map(r=>Number(r.GW)||0);
  const last=completedGws.length?Math.max(...completedGws):0;
+ const official=calendarRound(state.calendar,code,last);
+ if(official!==null)return official;
  const upcoming=[...new Set(state.rows.filter(r=>r.Conference===code&&!done(r)&&Number(r.GW)>last).map(r=>Number(r.GW)))].sort((a,b)=>a-b);
  return upcoming[0]||Object.keys(FALLBACK_FIXTURES[code]?.rounds||{}).map(Number).filter(g=>g>last).sort((a,b)=>a-b)[0]||null;
 }
 function fixtures(code,gw){
  if(!gw)return[];
+ const official=calendarFixtures(state.calendar,code,gw,canon);
+ if(official.length)return official.map(f=>({...f,gw}));
  const seen=new Set(),items=[];
  state.rows.filter(r=>r.Conference===code&&Number(r.GW)===Number(gw)).forEach(r=>{
   const home=canon(r.Team),away=canon(r.Opponent),key=[norm(home),norm(away)].sort().join("|");
@@ -237,7 +242,7 @@ function drawMatch(){
   set("stage-score-value",item.score?item.score.join(" : "):"VS");
   set("stage-score-label",item.score?"RISULTATO":item.kind==="next"?"PROSSIMA GIORNATA":"MATCH PREVIEW");
   const h=standing(item.home,c),a=standing(item.away,c);
-  set("stage-context",item.score?({V:"Vittoria",P:"Sconfitta",N:"Pareggio"}[item.result]||"Risultato"):h&&a?h+"ª contro "+a+"ª in classifica":"Sfida di Conference");
+  set("stage-context",item.score?({V:"Vittoria",P:"Sconfitta",N:"Pareggio"}[item.result]||"Risultato"):h&&a?h+"ª contro "+a+"ª in classifica":c==="Unificata"?"Sfida di Round Robin":"Sfida di Conference");
   $("stage-cta").href=href(item,c);
   $("stage-cta").innerHTML=(item.score?"MATCH REPORT":"MATCH CENTER")+" <span>↗</span>";
   set("fixture-caption",(item.kind==="previous"?"Partita precedente":item.kind==="next"?"Prossima giornata":"Partita attuale")+" · G"+item.gw);
@@ -776,7 +781,9 @@ function bind(){
 }
 async function init(){
  bind();
- const [t,r,s]=await Promise.allSettled([team(),loadResultsRows(),settings()]);
+ const [t,r,s,f]=await Promise.allSettled([team(),loadResultsRows(),settings(),loadHomeCalendar()]);
+ if(f.status==="fulfilled")state.calendar=f.value;
+ else console.warn("Calendario Arena non disponibile",f.reason);
  if(r.status==="fulfilled"&&Array.isArray(r.value))state.rows=r.value;
  else console.warn("Risultati Arena non disponibili",r.reason);
  ["Conf A","Conf B","Unificata"].forEach(c=>state.standings[c]=table(c));

@@ -1,5 +1,7 @@
 import { supabase } from "./supabase.js";
 import { loadResultsRows } from "./results-source.js";
+import { loadHomeCalendar, calendarRound, calendarFixtures } from "./home-calendar.js?v=20261209";
+let homeCalendar = [];
 
 const GOAL_BASE = 66;
 const GOAL_STEP = 6;
@@ -251,6 +253,8 @@ function fallbackFixtures(conferenceCode, gw) {
 function nextRoundForConference(rows, conferenceCode) {
   const completedGws = completedRowsFor(rows, conferenceCode).map(row => Number(row.GW) || 0);
   const lastCompletedGw = completedGws.length ? Math.max(...completedGws) : 0;
+  const official = calendarRound(homeCalendar, conferenceCode, lastCompletedGw);
+  if (official !== null) return official;
   const futureFromRows = [...new Set(rows
     .filter(row => String(row.Conference || "").trim() === conferenceCode && !isCompletedRow(row))
     .map(row => Number(row.GW) || 0)
@@ -266,6 +270,8 @@ function nextRoundForConference(rows, conferenceCode) {
 
 function fixturesForRound(rows, conferenceCode, gw) {
   if (!gw) return [];
+  const official = calendarFixtures(homeCalendar, conferenceCode, gw, canonicalTeamName);
+  if (official.length) return official;
   const liveFixtures = uniqueFixturesFromRows(rows, conferenceCode, gw);
   return liveFixtures.length ? liveFixtures : fallbackFixtures(conferenceCode, gw);
 }
@@ -278,8 +284,8 @@ function findTeamFixture(fixtures, teamName) {
 }
 
 function activeCompetitionCode(rows) {
-  const phase = String(activeLeaguePhase || "").trim().toLowerCase();
-  const roundRobinIsActive = phase === "round_robin" || phase === "round robin";
+  const phase = String(activeLeaguePhase || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  const roundRobinIsActive = phase === "round_robin" || phase === "roundrobin";
   const roundRobinHasStarted = rows.some(row =>
     String(row.Conference || "").trim() === "Unificata" && isCompletedRow(row)
   );
@@ -399,9 +405,7 @@ function renderTeamStatsAndForm(context, rows) {
 
 function fixtureForTeamAndRound(rows, conferenceCode, gw, teamName) {
   if (!gw) return null;
-  const liveFixture = findTeamFixture(uniqueFixturesFromRows(rows, conferenceCode, gw), teamName);
-  if (liveFixture) return liveFixture;
-  return findTeamFixture(fallbackFixtures(conferenceCode, gw), teamName) || null;
+  return findTeamFixture(fixturesForRound(rows, conferenceCode, gw), teamName) || null;
 }
 
 function completedMatchForTeamAndRound(rows, conferenceCode, gw, teamName) {
@@ -2241,7 +2245,9 @@ async function initHomeDashboard() {
   const context = await loadDashboardTeam();
   syncPlayoffsChallengeHomeTile(context);
   watchDashboardAccount();
-  const [rowsResult] = await Promise.allSettled([loadResultsRows(), loadWaiverCountdown(), loadLatestTrade()]);
+  const [rowsResult, , , calendarResult] = await Promise.allSettled([loadResultsRows(), loadWaiverCountdown(), loadLatestTrade(), loadHomeCalendar()]);
+  if (calendarResult.status === "fulfilled") homeCalendar = calendarResult.value;
+  else console.warn("Calendario home non disponibile:", calendarResult.reason);
 
   // loadWaiverCountdown() ha appena valorizzato activeLeaguePhase:
   // aggiorniamo subito Campionato/Playoff senza interventi manuali.
