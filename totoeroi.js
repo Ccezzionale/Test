@@ -2,6 +2,10 @@ import { supabase } from './supabase.js';
 import { loadResultsRows } from './results-source.js';
 
 const SEASON = '2026/27';
+const CONFERENCE_GAMES = 14; // 2026/27: GW 15 = Round Robin GW 1
+const isConferenceGW = gw => gw <= CONFERENCE_GAMES;
+const phaseGW = gw => isConferenceGW(gw) ? gw : gw - CONFERENCE_GAMES;
+const conferencesForGW = gw => isConferenceGW(gw) ? ['Conf A','Conf B'] : ['Unificata'];
 const TOTAL_PARTICIPANTS = 14;
 // Le due franchigie non iscritte al TotoEroi 2026/27 (non escluse dalla Lega).
 const DEFAULT_TOTO_EXCLUDED_IDS = new Set([
@@ -141,7 +145,7 @@ async function saveJackpotExclusions(){
 function renderStatus(){
   const r=state.round;
   $('te-round-label').textContent=`Giornata ${state.gw}`;
-  $('te-round-phase').textContent=state.gw<=15 ? 'Conference' : 'Round Robin';
+  $('te-round-phase').textContent=isConferenceGW(state.gw) ? 'Conference' : 'Round Robin';
   $('te-status').textContent=!r ? 'Da programmare' :
     r.status==='open' && isExpired(r) ? 'Pronostici chiusi' : statusLabels[r.status] || r.status;
   $('te-status').classList.toggle('te-is-open',isOpen());
@@ -453,14 +457,16 @@ function isRelevantResultRow(r,gw,conference){
   if(String(r.Conference||'').trim()!==conference)return false;
   if(String(r.Phase||'').toLowerCase()==='playoff')return false;
   const n=Number(r.GW)||0,season=Number(r.GW_Stagionale)||0;
-  return conference==='Unificata'?(season===gw || n+15===gw):(n===gw);
+  if(!conferencesForGW(gw).includes(conference))return false;
+  // Il database usa la giornata relativa alla fase; la giornata stagionale è solo un fallback.
+  return n>0 ? n===phaseGW(gw) : season===gw;
 }
 function fallbackFor(gw){
   return state.fallbacks.filter(f=>f.gw===gw).map(f=>({conference:f.conference,home_name:f.home,away_name:f.away}));
 }
 function sourceFor(gw){
   const fromRows=[];
-  for(const conf of gw<=15?['Conf A','Conf B']:['Unificata']){
+  for(const conf of conferencesForGW(gw)){
     const rows=state.resultsRows.filter(r=>isRelevantResultRow(r,gw,conf));
     const byPair=new Map();
     for(const r of rows){
@@ -509,19 +515,57 @@ function validateEight(fixtures){
   if(teams.size!==16)return 'Le otto partite devono coinvolgere 16 franchigie diverse.';
   return '';
 }
+async function loadCalendarFixtures(gw){
+  const {data,error}=await supabase.from('fantacalcio_fixtures')
+    .select('conference,home_team,away_team')
+    .eq('phase','Regular')
+    .eq('gw',phaseGW(gw))
+    .in('conference',conferencesForGW(gw))
+    .order('conference').order('home_team');
+  if(error)throw error;
+  return (data||[]).map(r=>({
+    conference:r.conference,
+    home_name:String(r.home_team||'').trim(),
+    away_name:String(r.away_team||'').trim()
+  })).filter(f=>f.home_name&&f.away_name);
+}
 async function prefillFixtures(){
   if(!isAdmin())return;
   if(state.round && state.round.status!=='draft'){adminMessage('Gli incontri già pubblicati non possono essere modificati.',true);return;}
-  state.resultsRows=await loadResultsRows();
-  const preview=sourceFor(state.gw);
+  const gw=state.gw, btn=$('te-prefill');
+  btn.disabled=true;
+  let preview=[], calendarError=false, usedFallback=false;
+  try{
+    // Il calendario ufficiale contiene anche gli incontri non ancora giocati.
+    preview=await loadCalendarFixtures(gw);
+    if(!preview.length){
+      usedFallback=true;
+      state.resultsRows=await loadResultsRows().catch(e=>(console.warn(e),[]));
+      preview=sourceFor(gw);
+    }
+  }catch(e){
+    calendarError=true;
+    usedFallback=true;
+    console.warn('TotoEroi: calendario ufficiale non disponibile',e);
+    state.resultsRows=await loadResultsRows().catch(e=>(console.warn(e),[]));
+    preview=sourceFor(gw);
+  }finally{
+    btn.disabled=Boolean(state.round&&state.round.status!=='draft');
+  }
+  if(state.gw!==gw || (state.round&&state.round.status!=='draft'))return;
+  if(preview.length>8 || (preview.length===8 && validateEight(preview))){
+    adminMessage('Il calendario contiene incontri duplicati o non validi: verifica il calendario ufficiale.',true);
+    return;
+  }
   state.adminFixtures=Array.from({length:8},(_,i)=>({
-    conference:preview[i]?.conference || (state.gw<=15?(i<4?'Conf A':'Conf B'):'Unificata'),
+    conference:preview[i]?.conference || (isConferenceGW(gw)?(i<4?'Conf A':'Conf B'):'Unificata'),
     home_name:preview[i]?.home_name||'',away_name:preview[i]?.away_name||''
   }));
   renderAdminFixtures();
   $('te-admin-fixtures-fold').open=true;
-  adminMessage(preview.length===8?'Otto partite precaricate. Controlla casa/trasferta prima di aprire la giornata.':
-    `Trovate ${preview.length} partite su 8. Completa manualmente il calendario prima di pubblicare.`,preview.length!==8);
+  const note=calendarError?' Calendario ufficiale non disponibile; utilizzata la fonte di riserva.':usedFallback?' Nessun incontro nel calendario ufficiale; utilizzata la fonte di riserva.':'';
+  adminMessage((preview.length===8?'Otto partite precaricate. Controlla casa/trasferta prima di aprire la giornata.':
+    `Trovate ${preview.length} partite su 8. Completa manualmente il calendario prima di pubblicare.`)+note,preview.length!==8||usedFallback);
 }
 async function saveAdminRound(){
   if(!isAdmin())return;
