@@ -4741,6 +4741,39 @@ async function calculateResultsForSlot(slot) {
   }
 
   const normalizedSlot = normalizeSlot(slot);
+
+  // Unified phases must use the same transactional calculator as the cron.
+  if (isUnifiedWaiverPhase()) {
+    if (!currentUserIsAdmin || isAdminViewingAsTeam()) return;
+    const { data, error } = await supabase.rpc("admin_process_normal_waiver_slot", {
+      p_week: Number(currentSettings.active_week),
+      p_phase: currentSettings.active_phase,
+      p_slot: normalizedSlot
+    });
+    if (error) {
+      setAdminMessage("Errore calcolo: " + error.message, true);
+      alert("Errore calcolo: " + error.message);
+      return;
+    }
+    const { count: pending, error: pendingError } = await supabase
+      .from("waiver_calls").select("id", { count: "exact", head: true })
+      .eq("week", currentSettings.active_week).eq("phase", currentSettings.active_phase)
+      .eq("slot", normalizedSlot).eq("status", "pending");
+    if (pendingError || pending) {
+      setAdminMessage("Calcolo incompleto: verificare le chiamate ancora in sospeso.", true);
+      return;
+    }
+    setAdminMessage(`Risultati slot ${normalizedSlot} calcolati. Chiamate elaborate: ${Number(data || 0)}.`);
+    await sendWaiverResultNotifications({ kind: "regular", slot: normalizedSlot });
+    await loadWaiverOrder();
+    await loadMyOwnedPlayers();
+    await loadFreeAgents();
+    await loadAllCalls();
+    await loadMyWaiverCalls();
+    if (currentUserIsAdmin) renderWaiverOrderAdmin();
+    await renderPublicWaiverOrder();
+    return;
+  }
    console.log("=== CALCOLO SLOT START ===", {
   slot,
   normalizedSlot,
