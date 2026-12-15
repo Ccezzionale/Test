@@ -160,6 +160,8 @@ async function init(){
     watchLegacyTradeReadiness();
     watchLegacyCutModal();
     el("v2Auth").hidden=true; el("v2App").hidden=false;
+    window.addEventListener("trade-rejection-link",()=>openRejectedTrade(window.pendingTradeLink));
+    openRejectedTrade(window.pendingTradeLink||new URL(location.href).searchParams.get("archive"));
   }catch(err){
     console.error("Trade Room V2:",err);
     setAuth("Impossibile caricare l’anteprima",err?.message||"Errore imprevisto durante il caricamento.");
@@ -425,7 +427,7 @@ function bind(){
   el("v2Role").addEventListener("change",()=>{state.allShown=16;drawCards();});
   el("v2More").addEventListener("click",()=>{state.allShown+=20;drawCards();});
   document.querySelectorAll("[data-v2-tab]").forEach(b=>b.addEventListener("click",()=>switchTab(b.dataset.v2Tab)));
-  document.querySelectorAll("[data-v2-subtab]").forEach(b=>b.addEventListener("click",()=>{state.subtab=b.dataset.v2Subtab;drawProposals();}));
+  document.querySelectorAll("[data-v2-subtab]").forEach(b=>b.addEventListener("click",()=>{linkedOffer=null;state.subtab=b.dataset.v2Subtab;drawProposals();}));
   document.querySelectorAll("[data-v2-new]").forEach(b=>b.addEventListener("click",()=>switchTab("new")));
   document.querySelectorAll("[data-v2-back]").forEach(b=>b.addEventListener("click",()=>switchTab("market")));
   el("v2TargetTeam").addEventListener("change",()=>{
@@ -446,9 +448,10 @@ function bind(){
 }
 function switchTab(tab){
   closePicker();
+  if(tab!=="proposals")linkedOffer=null;
   state.tab=tab;
   el("archiveDraft").hidden=true;
-  if(tab==="proposals"&&state.subtab==="archive")loadArchive();
+  if(tab==="proposals"&&state.subtab==="archive")drawProposals();
   ["market","proposals","history","new"].forEach(t=>{
     el("v2"+t[0].toUpperCase()+t.slice(1)+"View").hidden=(tab!==t);
   });
@@ -904,6 +907,32 @@ function tradeHTML(t){
 }
 
 // Archived offers stay separate from the public history and active proposals.
+let linkedOffer=null;
+function openRejectedTrade(raw){
+  const match=/^(standard|conditional)\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(raw||"");
+  if(!match)return;
+  linkedOffer={conditional:match[1]==="conditional",id:match[2].toLowerCase()};
+  state.subtab="archive";
+  const current=new URL(location.href);
+  if(current.searchParams.get("archive")!==raw){
+    current.searchParams.set("archive",raw);
+    history.replaceState(history.state,"",current.href);
+  }
+  switchTab("proposals");
+}
+function linkedRow(t){
+  return linkedOffer && t.status==="rejected" && !!t.conditional===linkedOffer.conditional && same(t.id,linkedOffer.id);
+}
+function focusLinkedOffer(){
+  if(!linkedOffer)return;
+  requestAnimationFrame(()=>{
+    if(!linkedOffer||state.tab!=="proposals"||state.subtab!=="archive")return;
+    const target=el("archive-linked");
+    if(!target)return;
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:"start",behavior:"instant"});
+  });
+}
 let archiveVersion=0, archiveRows=[], archiveLimit=12;
 async function loadArchive(){
   const version=++archiveVersion, box=el("v2ProposalItems"), me=state.me.id;
@@ -932,8 +961,12 @@ async function loadArchive(){
       ...conditional.map(o=>({...o,conditional:true,from_team:o.from_team_id,to_team:o.to_team_id,closed_at:o.updated_at}))]
       .filter(t=>same(t.from_team,me)||same(t.to_team,me))
       .sort((a,b)=>Date.parse(b.closed_at||b.created_at)-Date.parse(a.closed_at||a.created_at));
+    // Pin the linked card even when it would be past the first page.
+    const index=archiveRows.findIndex(linkedRow);
+    if(index>0)archiveRows.unshift(...archiveRows.splice(index,1));
     archiveLimit=12;
     drawArchive();
+    focusLinkedOffer();
   }catch(err){
     if(version===archiveVersion&&state.subtab==="archive")
       box.innerHTML='<div class="v2-empty">Archivio non disponibile. <button data-archive-retry>Riprova</button></div>';
@@ -951,15 +984,16 @@ function drawArchive(){
       (t.parts.filter(a=>a.side===s).map(a=>'<li>'+tradeV2StoredAssetHtml(a.asset_label)+'</li>').join("")||"<li>—</li>")+'</ul></div>';
     const details=t.conditional?(window.tradeArchiveConditional?.describe(t)||"<p>Dettagli della clausola in caricamento…</p>"):
       '<div class="trade-duel">'+side("from")+side("to")+'</div>';
-    return '<article class="v2-trade-card archive-card"><div class="meta"><strong class="'+(rejected?'declined':'withdrawn')+'">'+
+    return '<article class="v2-trade-card archive-card"'+(linkedRow(t)?' id="archive-linked" tabindex="-1" aria-label="Proposta dalla notifica"':'')+'><div class="meta"><strong class="'+(rejected?'declined':'withdrawn')+'">'+
       esc(statusName(t.status))+'</strong><span>'+(t.closed_at?'':'Inviata il ')+esc(date)+'</span></div>'+
       '<h3>'+esc(teamName(t.from_team))+' → '+esc(teamName(t.to_team))+'</h3>'+details+
       (t.message?'<p>'+esc(t.message)+'</p>':'')+note+action+'</article>';
   });
-  el("v2ProposalItems").innerHTML=cards.length?
+  const unavailable=linkedOffer&&!archiveRows.some(linkedRow)?'<div id="archive-linked" tabindex="-1" role="status" class="v2-empty">La proposta non è disponibile per questa squadra.</div>':"";
+  el("v2ProposalItems").innerHTML=unavailable+(cards.length?
     '<p class="v2-sub">Solo le due squadre coinvolte possono vedere la trattativa.</p>'+cards.join("")+
     (archiveRows.length>archiveLimit?'<button type="button" class="v2-outline" data-archive-more>Mostra altre proposte</button>':""):
-    '<div class="v2-empty">Non ci sono ancora proposte rifiutate o annullate.</div>';
+    '<div class="v2-empty">Non ci sono ancora proposte rifiutate o annullate.</div>');
 }
 async function restoreClassic(t,mine){
   const drafted=new Map();
@@ -1016,7 +1050,7 @@ async function archiveClick(event){
   finally{b.disabled=false;}
 }
 window.addEventListener("conditional-archive-ready",()=>{
-  if(state.subtab==="archive"&&archiveRows.some(t=>t.conditional))drawArchive();
+  if(state.subtab==="archive"&&archiveRows.some(t=>t.conditional)){drawArchive();focusLinkedOffer();}
 });
 
 function drawProposals(){

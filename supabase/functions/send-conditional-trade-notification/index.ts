@@ -14,7 +14,7 @@ const privateKey=Deno.env.get('VAPID_PRIVATE_KEY');
 if(publicKey&&privateKey) webpush.setVapidDetails(vapidSubject,publicKey,privateKey);
 
 type Message={
-  eventKey:string; recipients:string[]; title:string; body:string;
+  archiveId?:string; eventKey:string; recipients:string[]; title:string; body:string;
 };
 type Counts={inserted:number;duplicates:number;failed:number;sent:number;pushFailed:number};
 
@@ -86,7 +86,7 @@ const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,
         const reason = typeof body?.rejection_reason === 'string'
       ? Array.from(String(body.rejection_reason).replace(/[<>]/g, c => c === '<' ? '‹' : '›').replace(/\s+/g,' ').trim()).slice(0,240).join('')
       : '';
-        msgs.push({eventKey:'trade:conditional:'+offerId+':rejected',
+        msgs.push({archiveId:offerId,eventKey:'trade:conditional:'+offerId+':rejected',
           recipients:[key(offer.from_team_id)],
           title:'❌ Clausola respinta',
           body:teamName(offer.to_team_id)+' ha rifiutato la proposta condizionata.'+(reason?' «'+reason+'»':' I tuoi capolavori finanziari aspettano.')});
@@ -129,11 +129,12 @@ const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,
 
     const totals:Counts={inserted:0,duplicates:0,failed:0,sent:0,pushFailed:0};
     for(const msg of msgs){
+      const suffix=msg.archiveId?'?archive=conditional.'+encodeURIComponent(msg.archiveId):'';
       const insertedUsers:string[]=[];
       const recipientUsers=[...new Set(msg.recipients.flatMap(t=>usersByTeam.get(t)||[]))];
       for(const userId of recipientUsers){
         const row={user_id:userId,team_id:(profiles.data||[]).find((p:any)=>key(p.id)===userId)?.team_id||null,
-          type:'trade',title:msg.title,body:clean(msg.body,500),url:appUrl,event_key:msg.eventKey};
+          type:'trade',title:msg.title,body:clean(msg.body,500),url:appUrl+suffix,event_key:msg.eventKey};
         const {error}=await db.from('app_notifications').insert(row);
         if(!error){totals.inserted++;insertedUsers.push(userId);}
         else if(error.code==='23505')totals.duplicates++;
@@ -147,7 +148,7 @@ const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,
         try{
           await webpush.sendNotification({endpoint:sub.endpoint,
             keys:{p256dh:sub.p256dh,auth:sub.auth}},
-            JSON.stringify({title:msg.title,body:msg.body,url:siteUrl}));
+            JSON.stringify({title:msg.title,body:msg.body,url:siteUrl+suffix}));
           totals.sent++;
         }catch(err:any){
           totals.pushFailed++;

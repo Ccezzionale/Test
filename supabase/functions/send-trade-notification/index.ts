@@ -288,13 +288,15 @@ const corsHeaders = {
     const notificationBody = eventType === 'rejected' && proposalId && !isWaiverTrade && reason
       ? defaultBody + ' «' + reason + '»' : defaultBody
 
+    const suffix = eventType === 'rejected' && !isWaiverTrade && proposalId
+      ? '?archive=standard.' + encodeURIComponent(proposalId) : ''
     const inAppUrl = isWaiverTrade
       ? 'waiver.html'
-      : 'trade-room.html'
+      : 'trade-room.html' + suffix
 
     const pushUrl = isWaiverTrade
       ? 'https://ccezzionale.github.io/Test/waiver.html'
-      : 'https://ccezzionale.github.io/Test/trade-room.html'
+      : 'https://ccezzionale.github.io/Test/trade-room.html' + suffix
 
     let inApp = {
       inserted: 0,

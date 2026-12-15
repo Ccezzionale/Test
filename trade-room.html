@@ -23,6 +23,22 @@
 .archive-edit:disabled{opacity:.55}
 #archiveDraft[hidden]{display:none}
 </style>
+<style>
+#archive-linked{scroll-margin-top:100px;outline:3px solid #ffc449;outline-offset:2px;box-shadow:0 0 18px #ffbf3844}
+</style>
+<script>
+  // A push can refocus this page while the user's team is still loading.
+  navigator.serviceWorker?.addEventListener("message",event=>{
+    if(event.data?.type!=="LEGA_PUSH_NAVIGATE")return;
+    let url;
+    try{url=new URL(event.data.url,location.href);}catch{return;}
+    if(url.origin!==location.origin||url.pathname!==location.pathname)return;
+    const key=url.searchParams.get("archive");
+    if(!key)return;
+    window.pendingTradeLink=key;
+    window.dispatchEvent(new Event("trade-rejection-link"));
+  });
+</script>
 </head>
 <body class="trade-v2-preview trade-v2-live">
 <nav class="site-nav">
@@ -786,7 +802,7 @@
   <script src="mobile-nav.js?v=20261124-responsive39"></script>
   <script src="navbar.js?v=20261124-responsive39"></script>
   <script type="module" src="trade-room.js?v=20261215-archive1"></script>
-  <script type="module" src="trade-room-live.js?v=20261215-archive1"></script>
+  <script type="module" src="trade-room-live.js?v=20261215-link1"></script>
   <script type="module" src="trade-conditional-addon.js?v=20261215-archive1"></script>
 </body>
 </html>
