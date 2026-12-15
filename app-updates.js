@@ -270,6 +270,10 @@
     if (document.visibilityState === "visible") void performCheck();
   }, CHECK_INTERVAL_MS);
 
+  ready(() => {
+    import(new URL('ir-deadline.js?v=20261215-1',base).href)
+      .catch(error=>console.warn('Promemoria Injury Reserve',error));
+  });
   void performCheck();
   window.LegaUpdates = Object.freeze({
     check: performCheck,
