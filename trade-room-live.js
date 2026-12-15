@@ -420,6 +420,7 @@ function bind(){
   el("v2AdminSave").addEventListener("click",saveV2AdminSettings);
   el("v2PreviewSend").addEventListener("click",sendLiveTrade);
   el("v2ProposalItems").addEventListener("click",handleProposalAction);
+  el("v2ProposalItems").addEventListener("click",archiveClick);
   el("v2Search").addEventListener("input",()=>{state.allShown=16;drawCards();});
   el("v2Role").addEventListener("change",()=>{state.allShown=16;drawCards();});
   el("v2More").addEventListener("click",()=>{state.allShown+=20;drawCards();});
@@ -446,6 +447,8 @@ function bind(){
 function switchTab(tab){
   closePicker();
   state.tab=tab;
+  el("archiveDraft").hidden=true;
+  if(tab==="proposals"&&state.subtab==="archive")loadArchive();
   ["market","proposals","history","new"].forEach(t=>{
     el("v2"+t[0].toUpperCase()+t.slice(1)+"View").hidden=(tab!==t);
   });
@@ -738,7 +741,8 @@ async function sendLiveTrade(){
     state.give=[];state.want=[];state.targetId="";
     el("v2PreviewMessage").value="";
     await refreshLiveData();
-    state.subtab="sent";
+    el("archiveDraft").hidden=true;
+    document.querySelector('[data-v2-subtab="sent"]').click();
     switchTab("proposals");
     liveTradeNotice(message,"success");
   }catch(error){
@@ -898,11 +902,131 @@ function tradeHTML(t){
   '<span class="v2-status">'+esc(statusName(t.status))+'</span>'+
   (actions.length?'<div class="v2-trade-actions">'+actions.join("")+'</div>':'')+'</article>';
 }
+
+// Archived offers stay separate from the public history and active proposals.
+let archiveVersion=0, archiveRows=[], archiveLimit=12;
+async function loadArchive(){
+  const version=++archiveVersion, box=el("v2ProposalItems"), me=state.me.id;
+  box.innerHTML='<div class="v2-empty">Caricamento archivio…</div>';
+  try{
+    const closed=(table,a,b)=>allRows(()=>supabase.from(table).select("*")
+      .in("status",["rejected","cancelled"]).or(a+".eq."+me+","+b+".eq."+me)
+      .order("created_at",{ascending:false}).order("id"));
+    const [classic,conditional]=await Promise.all([
+      closed("trade_proposals","from_team","to_team"),
+      closed("conditional_trade_offers","from_team_id","to_team_id")
+    ]);
+    const assets=new Map();
+    for(let i=0;i<classic.length;i+=40){
+      const ids=classic.slice(i,i+40).map(x=>x.id);
+      const rows=await allRows(()=>supabase.from("trade_assets")
+        .select("proposal_id,side,asset_label,asset_type,asset_id").in("proposal_id",ids)
+        .order("proposal_id").order("side").order("asset_id"));
+      for(const row of rows){
+        if(!assets.has(row.proposal_id))assets.set(row.proposal_id,[]);
+        assets.get(row.proposal_id).push(row);
+      }
+    }
+    if(version!==archiveVersion||state.subtab!=="archive")return;
+    archiveRows=[...classic.map(t=>({...t,parts:assets.get(t.id)||[]})),
+      ...conditional.map(o=>({...o,conditional:true,from_team:o.from_team_id,to_team:o.to_team_id,closed_at:o.updated_at}))]
+      .filter(t=>same(t.from_team,me)||same(t.to_team,me))
+      .sort((a,b)=>Date.parse(b.closed_at||b.created_at)-Date.parse(a.closed_at||a.created_at));
+    archiveLimit=12;
+    drawArchive();
+  }catch(err){
+    if(version===archiveVersion&&state.subtab==="archive")
+      box.innerHTML='<div class="v2-empty">Archivio non disponibile. <button data-archive-retry>Riprova</button></div>';
+    console.warn("Archivio trade",err);
+  }
+}
+function drawArchive(){
+  const cards=archiveRows.slice(0,archiveLimit).map((t,index)=>{
+    const rejected=t.status==="rejected", mine=same(t.from_team,state.me.id);
+    const date=new Date(t.closed_at||t.created_at).toLocaleString("it-IT",{day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"});
+    const note=rejected&&t.rejection_reason?'<div class="archive-note"><b>Motivazione di '+esc(teamName(t.to_team))+'</b><p>'+esc(t.rejection_reason)+'</p></div>':"";
+    const action=allowedTeam(teamById(mine?t.to_team:t.from_team))?
+      '<button class="archive-edit" type="button" data-archive-edit="'+index+'">Riformula proposta</button>':"";
+    const side=s=>'<div><b>'+esc(teamName(s==="from"?t.from_team:t.to_team))+' offre</b><ul>'+
+      (t.parts.filter(a=>a.side===s).map(a=>'<li>'+tradeV2StoredAssetHtml(a.asset_label)+'</li>').join("")||"<li>—</li>")+'</ul></div>';
+    const details=t.conditional?(window.tradeArchiveConditional?.describe(t)||"<p>Dettagli della clausola in caricamento…</p>"):
+      '<div class="trade-duel">'+side("from")+side("to")+'</div>';
+    return '<article class="v2-trade-card archive-card"><div class="meta"><strong class="'+(rejected?'declined':'withdrawn')+'">'+
+      esc(statusName(t.status))+'</strong><span>'+(t.closed_at?'':'Inviata il ')+esc(date)+'</span></div>'+
+      '<h3>'+esc(teamName(t.from_team))+' → '+esc(teamName(t.to_team))+'</h3>'+details+
+      (t.message?'<p>'+esc(t.message)+'</p>':'')+note+action+'</article>';
+  });
+  el("v2ProposalItems").innerHTML=cards.length?
+    '<p class="v2-sub">Solo le due squadre coinvolte possono vedere la trattativa.</p>'+cards.join("")+
+    (archiveRows.length>archiveLimit?'<button type="button" class="v2-outline" data-archive-more>Mostra altre proposte</button>':""):
+    '<div class="v2-empty">Non ci sono ancora proposte rifiutate o annullate.</div>';
+}
+async function restoreClassic(t,mine){
+  const drafted=new Map();
+  if(t.trade_phase==="draft"&&phase()!=="draft"){
+    const ids=t.parts.filter(a=>a.asset_type==="player").map(a=>a.asset_id);
+    if(ids.length){
+      const {data}=await supabase.from("draft_picks").select("id,player_id").in("id",ids);
+      for(const row of data||[])drafted.set(str(row.id),row.player_id);
+    }
+  }
+  const pool=[...state.players,...state.extra], missing=[];
+  for(const a of t.parts){
+    const give=(a.side==="from")===mine,owner=give?state.me.id:state.targetId;
+    const prefix={player:t.trade_phase==="draft"?"draft":"player",pick:"draftpick",future_pick:"future",waiver_call:"call"}[a.asset_type];
+    const key=prefix==="draft"&&drafted.has(a.asset_id)?"player:"+drafted.get(a.asset_id):prefix+":"+a.asset_id;
+    const asset=pool.find(x=>same(x.ownerId,owner)&&x.key===key);
+    if(asset)state[give?"give":"want"].push(asset);
+    else missing.push(a.asset_label);
+  }
+  return missing;
+}
+async function archiveClick(event){
+  const b=event.target.closest("button");
+  if(!b||b.disabled||state.subtab!=="archive")return;
+  if(b.hasAttribute("data-archive-more")){archiveLimit+=12;drawArchive();return;}
+  if(b.hasAttribute("data-archive-retry"))return loadArchive();
+  const t=archiveRows[b.dataset.archiveEdit];
+  if(!t)return;
+  const mine=same(t.from_team,state.me.id),target=mine?t.to_team:t.from_team;
+  if(!allowedTeam(teamById(target)))return;
+  if((state.give.length||state.want.length||el("v2PreviewMessage").value.trim())&&
+    !confirm("Sostituire la bozza attuale con questa proposta?"))return;
+  b.disabled=true;
+  try{
+    if(t.conditional&&!window.tradeArchiveConditional)throw Error("Clausole in caricamento. Riprova tra poco.");
+    await Promise.all([loadPlayers(),loadExtraAssets()]);
+    if(!b.isConnected||state.tab!=="proposals")return;
+    state.targetId=target;state.give=[];state.want=[];
+    for(const id of ["v2GiveSearch","v2WantSearch","v2PreviewMessage"])el(id).value="";
+    drawNewForm();
+    let missing=[];
+    if(t.conditional)missing=await window.tradeArchiveConditional.restore(t,mine);
+    else{
+      el("ctModeClassic").click();
+      el("v2TargetTeam").dispatchEvent(new Event("change"));
+      missing=await restoreClassic(t,mine);
+    }
+    if(!b.isConnected||state.tab!=="proposals")return;
+    switchTab("new");
+    el("archiveDraft").textContent=missing.length?"Da riselezionare perché non più disponibili: "+missing.join(" · "):
+      "Bozza dall’archivio. Controlla e modifica la proposta prima di inviarla.";
+    el("archiveDraft").hidden=false;
+  }catch(err){alert(err.message||"Impossibile riformulare la proposta.");}
+  finally{b.disabled=false;}
+}
+window.addEventListener("conditional-archive-ready",()=>{
+  if(state.subtab==="archive"&&archiveRows.some(t=>t.conditional))drawArchive();
+});
+
 function drawProposals(){
   const data=state.subtab==="received"?received():sent();
   document.querySelectorAll("[data-v2-subtab]").forEach(b=>b.classList.toggle("active",b.dataset.v2Subtab===state.subtab));
   el("v2ReceivedCount").textContent=received().length;
   el("v2SentCount").textContent=sent().length;
+  document.dispatchEvent(new Event("trade-subtab-change"));
+  if(state.subtab==="archive"){loadArchive();return;}
+  archiveVersion++;
   el("v2ProposalItems").innerHTML=data.length?data.map(tradeHTML).join(""):
     '<div class="v2-empty">Nessuna proposta '+(state.subtab==="received"?"ricevuta":"inviata")+' da mostrare.</div>';
 }

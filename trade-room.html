@@ -10,6 +10,19 @@
   <link rel="stylesheet" href="trade-room.css?v=20261116-live-backup">
   <link rel="stylesheet" href="trade-room-v2.css?v=20261119-conditional-movimenti-v19">
   <link rel="stylesheet" href="trade-conditional-addon.css?v=20261215-reason">
+<style>
+#v2ProposalsView .v2-subtabs button{padding:12px 3px;min-width:0;font-size:clamp(11px,3.3vw,13px)}
+#v2ProposalsView .v2-subtabs{gap:5px}
+#v2ProposalItems .archive-card{color:#13365c;background:white;overflow-wrap:anywhere;font-size:13px}
+.archive-card h3{margin:12px 0 6px;font-size:15px;color:#0d3158}
+.archive-card .meta .declined{color:#ae233d}
+.archive-card .meta .withdrawn{color:#525f71}
+.archive-note,#archiveDraft{background:#eaf4ff;color:#123963;border-left:3px solid #1979de;border-radius:8px;padding:12px;margin:12px 0 0;line-height:1.45;font-size:13px}
+.archive-note p{white-space:pre-wrap;margin:4px 0 0;color:#163859}
+.archive-edit{width:100%;margin-top:12px;padding:12px;border:0;border-radius:10px;font-size:13px;font-weight:800;color:#fff;background:linear-gradient(120deg,#0963cf,#083e91);cursor:pointer}
+.archive-edit:disabled{opacity:.55}
+#archiveDraft[hidden]{display:none}
+</style>
 </head>
 <body class="trade-v2-preview trade-v2-live">
 <nav class="site-nav">
@@ -300,10 +313,11 @@
 
 <section id="v2ProposalsView" hidden>
         <div class="v2-section-title"><h2>Le tue proposte</h2></div>
-        <p class="v2-sub">Gestisci qui le proposte ricevute e inviate.</p>
+        <p class="v2-sub">Gestisci le offerte e ritrova le trattative passate.</p>
         <div class="v2-subtabs">
           <button class="active" type="button" data-v2-subtab="received">Ricevute <span id="v2ReceivedCount">0</span></button>
           <button type="button" data-v2-subtab="sent">Inviate <span id="v2SentCount">0</span></button>
+          <button type="button" data-v2-subtab="archive">Archivio</button>
         </div>
         <div id="v2ProposalItems"></div>
         <section id="ctOffersPanel" class="ct-list-panel" hidden>
@@ -332,6 +346,7 @@
     <label class="v2-label" for="v2TargetTeam">CON CHI VUOI TRATTARE?</label>
     <select id="v2TargetTeam" class="v2-select"></select>
   </div>
+  <div id="archiveDraft" role="status" hidden></div>
   <div class="ct-mode-switch" role="tablist" aria-label="Tipo di proposta">
     <button type="button" id="ctModeClassic" class="is-active" role="tab" aria-selected="true">⇄ Trade classica</button>
     <button type="button" id="ctModeConditional" role="tab" aria-selected="false">🔐 Trade condizionata</button>
@@ -770,8 +785,8 @@
 
   <script src="mobile-nav.js?v=20261124-responsive39"></script>
   <script src="navbar.js?v=20261124-responsive39"></script>
-  <script type="module" src="trade-room.js?v=20261215-reason"></script>
-  <script type="module" src="trade-room-live.js?v=20261119-conditional-movimenti-v19"></script>
-  <script type="module" src="trade-conditional-addon.js?v=20261119-conditional-classic-cuts-v18"></script>
+  <script type="module" src="trade-room.js?v=20261215-archive1"></script>
+  <script type="module" src="trade-room-live.js?v=20261215-archive1"></script>
+  <script type="module" src="trade-conditional-addon.js?v=20261215-archive1"></script>
 </body>
 </html>

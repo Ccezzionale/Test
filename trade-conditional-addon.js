@@ -485,7 +485,8 @@ function offerDescription(o){
 function paintOffers(){
   const panel=$("ctOffersPanel"),items=$("ctOfferItems");if(!panel||!items)return;
   const sub=document.querySelector(".v2-subtabs button.active")?.dataset.v2Subtab||"received";
-  const list=state.offers.filter(o=>sub==="sent"?same(o.from_team_id,myId()):same(o.to_team_id,myId()));
+  const list=sub==="archive"?[]:state.offers.filter(o=>["pending","accepted_pending_cuts"].includes(o.status)&&
+    (sub==="sent"?same(o.from_team_id,myId()):same(o.to_team_id,myId())));
   panel.hidden=list.length===0;
   items.innerHTML=list.length?list.map(o=>{
     const incoming=same(o.to_team_id,myId()),awaiting=o.status==="pending";
@@ -727,7 +728,7 @@ function bind(){
     $("ctConditionalComposer").scrollIntoView({behavior:"smooth",block:"start"});
   });
   $("ctReviewItems").addEventListener("click",reviewAction);
-  document.querySelectorAll("[data-v2-subtab]").forEach(b=>b.addEventListener("click",()=>queueMicrotask(paintOffers)));
+  document.addEventListener("trade-subtab-change",paintOffers);
 }
 async function reviewAction(event){
   const btn=event.target.closest("[data-ct-review]");
@@ -893,7 +894,8 @@ async function offerAction(event){
   try{
     const response=action==="cancel"?
       await supabase.rpc("conditional_cancel_offer",{p_offer_id:id}):
-      await supabase.rpc("conditional_respond_offer",{p_offer_id:id,p_accept:action==="accept"});
+      action==="reject"?await supabase.rpc("reject_conditional_with_note",{p_offer_id:id,p_reason:reason}):
+      await supabase.rpc("conditional_respond_offer",{p_offer_id:id,p_accept:true});
     if(response.error)throw response.error;
     const pendingCuts=action==="accept"&&response.data?.status==="accepted_pending_cuts";
     // Una trade 3v2 è ACCETTATA ma attende lo svincolo della squadra
@@ -922,6 +924,62 @@ async function offerAction(event){
     }
   }catch(err){failure("ctOfferNotice",err.message||"Impossibile completare l'operazione.");btn.disabled=false;}
 }
+function describeArchived(o){
+  const lines=ruleDetails(o.rule_kind,o.rule_spec,o.candidate_pick_ids);
+  lines.push(name(o.holder_team_id)+" offre "+pickText(o.counter_pick_id));
+  for(const a of o.mixed_assets||[])lines.push(name(a.side==="from"?o.from_team_id:o.to_team_id)+" offre "+extraLabel(a));
+  return '<p><b>Clausola di '+esc(name(o.grantor_team_id))+'</b> · '+esc(offerDescription(o))+'</p><ul>'+
+    lines.map(l=>'<li>'+esc(l)+'</li>').join("")+'</ul>';
+}
+async function restoreArchived(o,mine){
+  const missing=[],r=o.rule_spec||{},kind=o.rule_kind,own=mySide(o.grantor_team_id);
+  const put=(id,v,label)=>{
+    $(id).value=v??"";
+    if(v!=null&&!same($(id).value,v))missing.push(label||pickText(v));
+  };
+  await reload();
+  if(!state.enabled)throw Error("Trade condizionate sospese.");
+  hideSendConfirmation();
+  state.extraFrom.clear();state.extraTo.clear();
+  $("ctMixedFromSearch").value=$("ctMixedToSearch").value="";
+  await loadExtraWaiverCalls();
+  $("ctKind").value=kind;
+  $("ctGrantorSide").value=own?"mine":"theirs";
+  state.resaleIntent=own?"sell":"buy";
+  setMode("conditional");refreshKind();
+  if(kind==="standing"){
+    put("ctStandingScope",r.scope,"Classifica");
+    put("ctStandingSubject",r.subject_team_id,"Squadra");
+    put("ctTopCount",r.top_count);put("ctBottomCount",r.bottom_count);
+    put("ctTopPick",r.top_pick_id);put("ctBottomPick",r.bottom_pick_id);
+    put("ctMiddlePick",r.middle_pick_id);refreshScope();
+  }else if(kind==="trophy"){
+    put("ctTrophyMode",r.mode);put("ctTrophySubject",r.subject_team_id,"Squadra");
+    refreshSpecificTrophy();
+    if(r.competition_id)put("ctTrophySpecific",r.competition_id,"Trofeo");
+    put("ctWonPick",r.won_pick_id);put("ctNotWonPick",r.not_won_pick_id);
+  }else if(kind==="ranked"){
+    const ids=o.candidate_pick_ids||[];
+    put("ctRankedWhich",r.which);
+    const round=state.picks.find(p=>ids.includes(p.id))?.round;
+    put("ctRankedRound",round,"Round");
+    drawRanked();
+    for(const input of $("ctRankedCandidates").querySelectorAll("input"))input.checked=ids.includes(input.value);
+    for(const id of ids)if(!selectedCandidates().includes(id))missing.push(pickText(id));
+  }else{
+    put("ctExistingRight",o.existing_right_id,"Diritto condizionato");
+    syncResaleCounter();
+  }
+  put("ctCounterPick",o.counter_pick_id);
+  for(const a of o.mixed_assets||[]){
+    const give=(a.side==="from")===mine,key=a.asset_type+":"+a.asset_id;
+    if(extrasFor(give?"from":"to",a.asset_type).some(x=>x.key===key))
+      (give?state.extraFrom:state.extraTo).add(key);
+    else missing.push(extraLabel(a));
+  }
+  paintMixedChoices();redrawSummary();
+  return missing;
+}
 async function init(){
   try{
     const user=await supabase.auth.getUser();
@@ -944,6 +1002,8 @@ async function init(){
     await reload();
     refreshScope();refreshSpecificTrophy();refreshKind();setMode("classic");
     await loadExtraWaiverCalls();
+    window.tradeArchiveConditional={describe:describeArchived,restore:restoreArchived};
+    window.dispatchEvent(new Event("conditional-archive-ready"));
   }catch(err){console.error("Trade condizionate:",err);failure("ctFormNotice","Errore caricamento condizioni: "+(err.message||"errore sconosciuto"));}
 }
 // Il modal degli svincoli classici richiama questo aggiornamento dopo la

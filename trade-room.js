@@ -2520,7 +2520,7 @@ async function rejectTrade(proposalId) {
 
   const { data: rejectedProposal, error } = await supabase
     .from("trade_proposals")
-    .update({ status: "rejected" })
+    .update({ status: "rejected", rejection_reason: reason || null })
     .eq("id", proposalId)
     .eq("to_team", currentTeamId)
     .eq("status", "pending")
