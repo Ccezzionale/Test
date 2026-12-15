@@ -245,6 +245,12 @@ async function loadTrades(){
     .order("accepted_at",{ascending:false}).limit(100);
   if(linked.error)console.warn("Movimenti condizionati non disponibili:",linked.error);
   state.conditionalTrades=linked.data||[];
+  const closed=await supabase.from("injury_reserve")
+    .select("id,team_id,status,player_name,released_player_name,resolved_at")
+    .in("status",["reinstated","cut","auto_cut"]).not("resolved_at","is",null)
+    .order("resolved_at",{ascending:false}).limit(100);
+  if(closed.error)console.warn("Storico IR non disponibile",closed.error);
+  state.irHistory=closed.data||[];
   const linkedIds=state.conditionalTrades.map(o=>o.mixed_legacy_trade_id).filter(Boolean);
   const ids=[...new Set([...state.trades.map(x=>x.id),...linkedIds])];
   state.conditionalPicks=[];
@@ -1064,8 +1070,14 @@ function drawProposals(){
   el("v2ProposalItems").innerHTML=data.length?data.map(tradeHTML).join(""):
     '<div class="v2-empty">Nessuna proposta '+(state.subtab==="received"?"ricevuta":"inviata")+' da mostrare.</div>';
 }
+function irHistoryHTML(r){
+  const msg=r.status==="reinstated"?"Reintegrato "+r.player_name+(r.released_player_name?" · Svincolato "+r.released_player_name:"")
+    :(r.status==="auto_cut"?"Taglio automatico · ":"Taglio definitivo · ")+r.player_name;
+  return '<article class="v2-trade-card"><div class="meta"><strong>🏥 '+esc(teamName(r.team_id))+' · Injury Reserve</strong><span>'+esc(niceDate(r.resolved_at))+'</span></div><p class="v2-trade-message">'+esc(msg)+'</p></article>';
+}
 function drawHistory(){
   const data=official();
+  for(const ir of state.irHistory||[])data.push({ir,id:"ir-"+ir.id,accepted_at:ir.resolved_at});
   const visibleIds=new Set(data.map(t=>str(t.id)));
   // Pure conditional trades have no classic leg. Mixed trades only need a
   // synthetic card if the legacy trade is outside the latest 100 rows.
@@ -1078,7 +1090,7 @@ function drawHistory(){
   }
   data.sort((a,b)=>Date.parse(b.accepted_at||b.created_at||0)-Date.parse(a.accepted_at||a.created_at||0));
   el("v2HistoryCount").textContent=data.length+" movimenti ufficiali recenti";
-  el("v2HistoryItems").innerHTML=data.length?data.map(tradeHTML).join(""):
+  el("v2HistoryItems").innerHTML=data.length?data.map(t=>t.ir?irHistoryHTML(t.ir):tradeHTML(t)).join(""):
     '<div class="v2-empty">Nessun movimento ufficiale da mostrare.</div>';
 }
 // La Trade Room condizionata usa lo stesso elenco dei tagli della versione

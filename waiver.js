@@ -527,9 +527,9 @@ function localWaiverDateValue() {
 }
 
 function getIrDay(record) {
-  const start = new Date(`${record.activated_on}T00:00:00`);
-  const today = new Date(`${localWaiverDateValue()}T00:00:00`);
-  return Math.max(1, Math.floor((today - start) / 86400000) + 1);
+  if (!record?.activated_on) return 0;
+  const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Brussels"}).format(new Date());
+  return Math.max(1,1+(Date.parse(today)-Date.parse(record.activated_on))/86400000);
 }
 
 function getIrPhase(record) {

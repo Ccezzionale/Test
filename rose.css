@@ -1623,3 +1623,15 @@ body {
 .team-roster-meta .rose-stat.has-ir.ir-pending { background: #edf5fc; }
 .team-roster-meta .rose-stat.has-ir.ir-pending strong,
 .team-roster-meta .rose-stat.has-ir.ir-pending small { color: #0c4d78; }
+
+.ir-choices {grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;width:100%;margin-top:6px}
+.ir-choices button {flex:1 1 148px;min-height:44px;padding:10px;border:0;border-radius:12px;font:700 14px/1.3 system-ui;background:#e6edf6;color:#173353;cursor:pointer}
+.ir-choices [data-choice=reinstate]{background:#08775a;color:white}
+.ir-choices [data-choice=cut],.ir-choices [type=submit]{background:#ae253b;color:white}
+.ir-choices button:disabled{background:#e2e8f0;color:#526174;cursor:default}
+dialog.ir-decision{box-sizing:border-box;width:min(92vw,440px);padding:22px;border:none;border-radius:20px;background:white;color:#142f52;text-align:left;font:15px/1.45 system-ui;margin:auto;box-shadow:0 20px 70px #001a3940}
+.ir-decision::backdrop{background:#071d3db0}
+.ir-decision small{color:#076b61;font-weight:800;letter-spacing:1px}
+.ir-decision h2{color:#142f52;margin:8px 0 16px;font-size:22px}
+.ir-decision select{display:block;width:100%;max-width:100%;margin-top:6px;padding:10px;font-size:16px;border:1px solid #abbdd1;border-radius:10px;background:white;color:#142f52}
+.ir-decision [role=alert]{color:#a11632}
