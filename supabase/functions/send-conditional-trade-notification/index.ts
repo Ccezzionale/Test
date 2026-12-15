@@ -2,14 +2,8 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 import * as webpush from 'npm:web-push@3.6.7';
 
 // Isolated adapter: sends to the EXISTING app_notifications & push_subscriptions.
-// Never accepts arbitrary recipient/team IDs or client-authored text.
-const corsHeaders: Record<string,string> = {
-  'Access-Control-Allow-Origin': 'https://ccezzionale.github.io',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Content-Type': 'application/json',
-};
-const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:corsHeaders});
+// Recipients come from the contract. Only the rejecting team can add a note.
+
 const clean=(v:unknown,max=450)=>String(v??'').replace(/\s+/g,' ').trim().slice(0,max);
 const key=(a:unknown)=>String(a??'');
 const siteUrl='https://ccezzionale.github.io/Test/trade-room.html';
@@ -25,6 +19,15 @@ type Message={
 type Counts={inserted:number;duplicates:number;failed:number;sent:number;pushFailed:number};
 
 Deno.serve(async (req:Request)=>{
+const corsHeaders: Record<string,string> = {
+  'Access-Control-Allow-Origin': req.headers.get('origin') === 'https://lega-degli-eroi-2.vercel.app'
+    ? 'https://lega-degli-eroi-2.vercel.app' : 'https://ccezzionale.github.io',
+  'Vary': 'Origin',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Content-Type': 'application/json',
+};
+const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:corsHeaders});
   if(req.method==='OPTIONS')return new Response('ok',{headers:corsHeaders});
   if(req.method!=='POST')return json({error:'Method not allowed'},405);
   try{
@@ -80,10 +83,13 @@ Deno.serve(async (req:Request)=>{
           title:'🔐 Una trade con clausola!',
           body:teamName(offer.from_team_id)+' ti ha proposto una trade condizionata ('+typeName+'). Il futuro si negozia già oggi.'});
       }else if(type==='rejected'){
+        const reason = typeof body?.rejection_reason === 'string'
+      ? Array.from(String(body.rejection_reason).replace(/[<>]/g, c => c === '<' ? '‹' : '›').replace(/\s+/g,' ').trim()).slice(0,240).join('')
+      : '';
         msgs.push({eventKey:'trade:conditional:'+offerId+':rejected',
           recipients:[key(offer.from_team_id)],
           title:'❌ Clausola respinta',
-          body:teamName(offer.to_team_id)+' ha rifiutato la proposta condizionata. I tuoi capolavori finanziari aspettano.'});
+          body:teamName(offer.to_team_id)+' ha rifiutato la proposta condizionata.'+(reason?' «'+reason+'»':' I tuoi capolavori finanziari aspettano.')});
       }else if(type==='cancelled'){
         msgs.push({eventKey:'trade:conditional:'+offerId+':cancelled',
           recipients:[key(offer.to_team_id)],

@@ -1,3 +1,4 @@
+import { askRejectionReason } from './trade-rejection.js?v=20261215';
 import {supabase} from "./supabase.js";
 import {TROPHY_COMPETITIONS} from "./conditional-trades-core.js";
 
@@ -746,19 +747,19 @@ async function reviewAction(event){
     btn.disabled=false;
   }
 }
-async function notifyConditionalTrade(eventType,proposalId){
+async function notifyConditionalTrade(eventType,proposalId,reason=""){
   // Reuses the current app_notifications + push_subscriptions infrastructure.
   // The Edge Function verifies the signed-in actor against the stored contract.
   try{
     if(!proposalId)return false;
     const {data,error}=await supabase.functions.invoke("send-conditional-trade-notification",{
-      body:{proposal_id:proposalId,event_type:eventType}
+      body:{proposal_id:proposalId,event_type:eventType,...(reason?{rejection_reason:reason}:{})}
     });
     if(error||data?.success!==true){
       console.warn("Notifica trade condizionata non inviata:",error||data);
       return false;
     }
-    return data.failed===0;
+    return data.failed===0 && (!reason || data.inserted>0);
   }catch(error){
     console.warn("Errore invio notifica trade condizionata:",error);
     return false;
@@ -883,9 +884,11 @@ async function offerAction(event){
   if(!btn)return;
   const action=btn.dataset.ctAccept?"accept":btn.dataset.ctReject?"reject":"cancel";
   const id=btn.dataset.ctAccept||btn.dataset.ctReject||btn.dataset.ctCancel;
-  if(!window.confirm(action==="accept"?
+  const reason=action==="reject"?await askRejectionReason():"";
+  if(reason===null)return;
+  if(action!=="reject"&&!window.confirm(action==="accept"?
     "Accettare questa trade condizionata REALE? I giocatori seguono le regole normali del mercato, compresi eventuali svincoli e chiamate compensative. Solo la pick finale rimane condizionata.":
-    action==="reject"?"Rifiutare questa proposta?":"Annullare questa proposta?"))return;
+    "Annullare questa proposta?"))return;
   btn.disabled=true;
   try{
     const response=action==="cancel"?
@@ -897,7 +900,7 @@ async function offerAction(event){
     // che riceve il giocatore extra, come il mercato classico.
     // Il diritto condizionato rimane riservato ma non ancora trasferibile.
     const eventType=action==="accept"?"accepted":action==="reject"?"rejected":"cancelled";
-    const noticeSent=pendingCuts?false:await notifyConditionalTrade(eventType,id);
+    const noticeSent=pendingCuts?false:await notifyConditionalTrade(eventType,id,reason);
     await reload();
     if(typeof window.refreshTradeRoomV2==="function"){
       try{await window.refreshTradeRoomV2();}catch(refreshErr){

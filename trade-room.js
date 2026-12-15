@@ -1,3 +1,4 @@
+import { askRejectionReason } from './trade-rejection.js?v=20261215';
 import { supabase, supabaseUrl, supabaseKey } from './supabase.js';
 
 /* ===============================
@@ -2514,8 +2515,8 @@ async function cancelProposalBySystem(proposalId) {
 }
 
 async function rejectTrade(proposalId) {
-  const ok = confirm("Vuoi rifiutare questa proposta?");
-  if (!ok) return;
+  const reason = await askRejectionReason();
+  if (reason === null) return;
 
   const { data: rejectedProposal, error } = await supabase
     .from("trade_proposals")
@@ -2538,7 +2539,8 @@ async function rejectTrade(proposalId) {
     return;
   }
 
-  await sendTradeNotification(proposalId, "rejected");
+  const sent = await sendTradeNotification(proposalId, "rejected", reason);
+  if (reason && !sent) alert("Proposta rifiutata. Invio della motivazione non confermato.");
 
   await refreshAll();
 }
@@ -2821,7 +2823,7 @@ function formatDateTime(value) {
   });
 }
 
-async function sendTradeNotification(proposalId, eventType = "proposal") {
+async function sendTradeNotification(proposalId, eventType = "proposal", reason = "") {
   try {
     console.log("📣 Invio notifica privata trade:", {
       proposalId,
@@ -2847,7 +2849,8 @@ async function sendTradeNotification(proposalId, eventType = "proposal") {
         body: JSON.stringify({
           proposal_id: proposalId,
           trade_type: "standard",
-          event_type: eventType
+          event_type: eventType,
+          ...(reason ? { rejection_reason: reason } : {})
         })
       }
     );
@@ -2865,6 +2868,7 @@ async function sendTradeNotification(proposalId, eventType = "proposal") {
     if (!response.ok) {
       console.warn("Notifica trade non inviata:", result);
     }
+    return response.ok && result?.in_app?.inserted > 0;
   } catch (err) {
     console.warn("Errore notifica trade:", err);
   }
