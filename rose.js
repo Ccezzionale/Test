@@ -37,23 +37,25 @@ function getIrDay(record) {
   return Math.max(1,1+(Date.parse(today)-Date.parse(record.activated_on))/86400000);
 }
 let myIrTeam = null;
+let isIrAdmin = false;
 const linkedIR = new URLSearchParams(location.search).get("ir");
 function irActions(r,day) {
-  if (!myIrTeam || myIrTeam!==r.team_id || r.status!=="active" || r.compensatory_status!=="used") return "";
+  if ((!isIrAdmin && (!myIrTeam || myIrTeam!==r.team_id)) || r.status!=="active" || r.compensatory_status!=="used") return "";
   if(day>104) return '<small>Termine scaduto · taglio automatico in corso</small>';
   return `<div class="ir-choices">
+    ${isIrAdmin && myIrTeam!==r.team_id?'<small style="flex:1 0 100%;font-weight:700">Gestione amministratore</small>':''}
     <button type="button" data-choice="reinstate" ${day<61?'disabled':''}>${day<61?'🔒 Reintegra dal '+formatIrDate(r.flexible_from):'Reintegra giocatore'}</button>
     <button type="button" data-choice="cut">Taglia definitivamente</button>
   </div>`;
 }
-function manageIR(team,action) {
+function manageIR(team,action,teamName) {
   const r=team.injuryReserve;
   const back=action==="reinstate";
   const modal=document.createElement("dialog");
   modal.className="ir-decision";
   modal.setAttribute("aria-labelledby","ir-question");
   modal.innerHTML=`<form>
-    <small>INJURY RESERVE</small>
+    <small>${isIrAdmin && myIrTeam!==r.team_id?"ADMIN · ":""}INJURY RESERVE · ${escapeAttribute(teamName)}</small>
     <h2 id="ir-question">${back?'Reintegra':'Taglia'} ${escapeAttribute(r.player_name)}</h2>
     ${back?'<label>Giocatore da svincolare<select required><option value="">Scegli dalla rosa</option></select></label>':''}
     <p>Lo svincolo è definitivo. Lo slot IR resterà consumato per tutta la stagione.</p>
@@ -71,7 +73,7 @@ function manageIR(team,action) {
     e.preventDefault();
     if(submit.disabled)return;
     const out=select?.selectedOptions[0]?.text || r.player_name;
-    if(!confirm((back?"Reintegrare "+r.player_name+" e svincolare ":"Svincolare ")+out+" definitivamente? Lo slot IR non sarà riutilizzabile."))return;
+    if(!confirm(teamName+" · "+(back?"Reintegrare "+r.player_name+" e svincolare ":"Svincolare ")+out+" definitivamente? Lo slot IR non sarà riutilizzabile."))return;
     cancel.disabled=submit.disabled=true;
     if(select)select.disabled=true;
     try {
@@ -298,10 +300,12 @@ async function caricaRose() {
 
   try {
     myIrTeam=null;
+    isIrAdmin=false;
     const {data:{session}}=await supabase.auth.getSession();
     if(session?.user) {
-      const {data}=await supabase.from("profiles").select("team_id").eq("id",session.user.id).maybeSingle();
+      const {data}=await supabase.from("profiles").select("team_id,role").eq("id",session.user.id).maybeSingle();
       myIrTeam=data?.team_id;
+      isIrAdmin=data?.role==="admin";
     }
     Object.keys(rose).forEach(k => delete rose[k]);
 
@@ -759,7 +763,7 @@ function mostraRose() {
       });
     });
 
-    rosterBody.querySelectorAll("[data-choice]").forEach(b=>b.onclick=()=>manageIR(data,b.dataset.choice));
+    rosterBody.querySelectorAll("[data-choice]").forEach(b=>b.onclick=()=>manageIR(data,b.dataset.choice,nome));
     div.appendChild(rosterBody);
     container.appendChild(div);
   }
