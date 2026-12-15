@@ -56,6 +56,7 @@ const TEAM_MIAMI_IMAGES = {
 let IS_CRASH_ADMIN = false;
 let LAST_CRASH_BRACKET = null;
 let ACTIVE_MIAMI_ROUND = "ottavi";
+let LAST_CURRENT_MIAMI_ROUND = null;
 let ACTIVE_MIAMI_SERIES = { ottavi: 0, quarti: 0, semifinali: 0, finale: 0 };
 let MIAMI_EDIT_SERIES_ID = null;
 let MIAMI_SAVING = false;
@@ -1037,6 +1038,30 @@ function getMiamiPanels(bracket) {
   };
 }
 
+// The current round is the first round with at least one undecided series.
+function getCurrentMiamiRound(bracket) {
+  const panels = getMiamiPanels(bracket);
+  for (const { id } of MIAMI_ROUNDS) {
+    const matches = panels[id];
+    const complete = matches.length > 0 && matches.every(match =>
+      match.home?.team && match.home.team !== "TBD" &&
+      match.away?.team && match.away.team !== "TBD" &&
+      Boolean(winnerOf(match, match.id))
+    );
+    if (!complete) return id;
+  }
+  return "finale";
+}
+
+function syncCurrentMiamiRound(bracket) {
+  const current = getCurrentMiamiRound(bracket);
+  // Preserve manual navigation on ordinary re-renders, but follow real round changes.
+  if (current !== LAST_CURRENT_MIAMI_ROUND) {
+    ACTIVE_MIAMI_ROUND = current;
+    LAST_CURRENT_MIAMI_ROUND = current;
+  }
+}
+
 function getMatchById(bracket, id) {
   return Object.values(getMiamiPanels(bracket)).flat().find(m => m.id === id) || null;
 }
@@ -1407,6 +1432,7 @@ async function buildBracket() {
       .getElementById("finals-bottom")
       ?.appendChild(createFinalSide(finalMatch.away, "away", "F"));
 
+    syncCurrentMiamiRound(bracket);
     renderMobileList(bracket);
     renderSeedLockPanel();
 
