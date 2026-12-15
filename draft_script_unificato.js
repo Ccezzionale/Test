@@ -226,9 +226,59 @@ function isGoalkeeperRole(ruolo) {
   );
 }
 
-async function logoutUtente() {
-  await supabase.auth.signOut();
-  window.location.href = 'login.html';
+
+/* Il controllo remoto dell'utente puo' fallire durante la navigazione.
+ * Una mancata risposta non equivale a una sessione terminata. */
+async function risolviSessioneDraft(auth, pausa = ms => new Promise(resolve => setTimeout(resolve, ms))) {
+  let sessioniAssenti = 0;
+  let ultimoErrore = null;
+
+  for (let tentativo = 0; tentativo < 3; tentativo++) {
+    if (tentativo) await pausa(tentativo * 350);
+    try {
+      const { data, error } = await auth.getSession();
+      if (error) throw error;
+
+      const session = data?.session;
+      if (!session) {
+        sessioniAssenti++;
+        if (sessioniAssenti >= 2) return { stato: "assente" };
+        continue;
+      }
+
+      sessioniAssenti = 0;
+      if (!session.access_token) throw new Error("Sessione incompleta.");
+
+      // Verifica il token presso Supabase prima di caricare profilo e permessi.
+      const { data: userData, error: userError } = await auth.getUser(session.access_token);
+      if (userError) throw userError;
+      if (userData?.user) return { stato: "valida", user: userData.user };
+      throw new Error("Verifica utente senza risposta.");
+    } catch (error) {
+      sessioniAssenti = 0;
+      ultimoErrore = error;
+    }
+  }
+
+  return { stato: "non_verificabile", error: ultimoErrore };
+}
+
+function mostraRiprovaAccessoDraft() {
+  const el = document.getElementById("utente-loggato");
+  if (!el) return;
+  el.setAttribute("role", "status");
+  el.textContent = "⚠️ Impossibile verificare l'accesso. Nessun logout effettuato. ";
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.textContent = "Riprova";
+  retry.addEventListener("click", () => window.location.reload());
+  el.appendChild(retry);
+}
+
+function vaiAlLoginDraft() {
+  const page = window.location.pathname.split("/").pop();
+  const next = page === "draft_championship.html" ? page : "draft_conference.html";
+  window.location.replace("login.html?next=" + encodeURIComponent(next));
 }
 
 async function caricaKeeperSelectionsDraft() {
@@ -261,13 +311,20 @@ async function caricaKeeperSelectionsDraft() {
 }
 
 async function caricaUtenteLoggato() {
-  const { data: { user } } = await supabase.auth.getUser();
+  const verifica = await risolviSessioneDraft(supabase.auth);
 
-  if (!user) {
-    window.location.href = 'login.html';
+  if (verifica.stato === "assente") {
+    vaiAlLoginDraft();
     return false;
   }
 
+  if (verifica.stato !== "valida") {
+    console.warn("Verifica accesso Draft non riuscita:", verifica.error?.name || "accesso non verificabile");
+    mostraRiprovaAccessoDraft();
+    return false;
+  }
+
+  const user = verifica.user;
   currentUser = user;
 
   const { data: profile, error: profileError } = await supabase
@@ -3418,10 +3475,7 @@ if (adminResetDraftBtn) {
   adminResetDraftBtn.addEventListener("click", adminResetDraft);
 }
 
-  const logoutBtn = document.getElementById("logout-btn");
-  if (logoutBtn) {
-    logoutBtn.addEventListener("click", logoutUtente);
-  }
+  // Il logout e' gestito esclusivamente dalla navbar condivisa.
 
   const notifBtn = document.getElementById("attiva-notifiche-btn");
   if (notifBtn) {

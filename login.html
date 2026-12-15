@@ -531,7 +531,11 @@
         return;
       }
 
-      window.location.href = 'index.html';
+      // Destinazione interna consentita: torna alla Draft Room che ha richiesto il login.
+      const next = new URLSearchParams(window.location.search).get('next');
+      window.location.href = ['draft_conference.html', 'draft_championship.html'].includes(next)
+        ? next
+        : 'index.html';
     }
 
     async function updatePassword() {
