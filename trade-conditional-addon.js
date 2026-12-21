@@ -61,7 +61,10 @@ function chooseResaleIntent(intent,autoTarget=true){
   const choices=state.teams.filter(t=>!same(t.id,myId())&&
     (state.resaleIntent==="sell"?
       resaleRights(myId(),t.id).length:resaleRights(t.id,myId()).length));
-  if(choices.length&&!choices.some(t=>same(t.id,targetId())))$("v2TargetTeam").value=choices[0].id;
+  if(choices.length&&!choices.some(t=>same(t.id,targetId()))){
+    $("v2TargetTeam").value=choices[0].id;
+    $("v2TargetTeam").dispatchEvent(new Event("change",{bubbles:true}));
+  }
  }
  $("ctGrantorSide").value=state.resaleIntent==="sell"?"mine":"theirs";
  refreshKind();
@@ -230,7 +233,36 @@ function refreshSpecificTrophy(){
   $("ctTrophySpecificField").hidden=$("ctTrophyMode").value!=="specific_trophy";
   redrawSummary();
 }
+function poolLabel(r){
+ const children=state.rights.filter(x=>x.pool_right_id&&same(x.pool_right_id,r.id));
+ if(!r.pool_rank&&!children.length)return kindLabel(r.rule_kind);
+ return "R1 "+r.season+" · "+(r.pool_rank===2?"Seconda migliore":r.pool_rank===3?"Terza (peggiore)":"Migliore")+" delle tre";
+}
+function poolChoices(){
+ for(const [side,seller,buyer] of [["Give",myId(),targetId()],["Want",targetId(),myId()]]){
+   const box=$("ctPool"+side);
+   if(!box)continue;
+   box.replaceChildren();
+   const rights=resaleRights(seller,buyer).filter(r=>r.pool_rank).sort((a,b)=>a.pool_rank-b.pool_rank);
+   for(const r of rights){
+     const btn=document.createElement("button");
+     btn.type="button";btn.className="ct-quick-pick";
+     btn.textContent=(side==="Give"?"Offri ":"Chiedi ")+poolLabel(r);
+     btn.addEventListener("click",()=>{
+       $("v2Done"+side)?.click();
+       setMode("conditional");
+       chooseResaleIntent(side==="Give"?"sell":"buy",false);
+       $("ctExistingRight").value=r.id;
+       syncResaleCounter();redrawSummary();
+       $("ctConditionalComposer").scrollIntoView({block:"start"});
+     });
+     box.append(btn);
+   }
+   box.hidden=!rights.length;
+ }
+}
 function refreshCandidates(){
+  poolChoices();
   const owner=grantorId();
   const available=picksOf(owner);
   const pref4=available.find(p=>p.round===4&&same(p.original_team_id,owner));
@@ -258,7 +290,7 @@ function refreshCandidates(){
     " offre una pick futura in cambio del diritto di "+name(grantorId())+".";
   const resell=resaleRights(grantorId(),holderId());
   fill("ctExistingRight",'<option value="">Seleziona un diritto attivo...</option>'+
-    resell.map(r=>'<option value="'+esc(r.id)+'">'+esc(kindLabel(r.rule_kind)+
+    resell.map(r=>'<option value="'+esc(r.id)+'">'+esc(poolLabel(r)+
      " · obbligato "+name(r.grantor_team_id)+" · titolare "+name(r.holder_team_id))+'</option>').join(""),
     resell.length===1?resell[0].id:null);
   if($("ctKind").value==="right_transfer")syncResaleCounter();
@@ -304,7 +336,7 @@ function ruleDetails(kind,rule,ids=[]){
     return out;
   }
   if(kind==="ranked"){
-    return [(r.which==="best"?"Migliore":"Peggiore")+" tra: "+(ids||[]).map(pickText).join(" · ")];
+    return [(r.which==="best"?"Migliore":r.which==="second"?"Seconda migliore":"Peggiore")+" tra "+(ids?.length?ids:r.candidate_pick_ids||[]).map(pickText).join(" · ")];
   }
   if(kind==="trophy"){
     const title=r.mode==="any_trophy"?"almeno un trofeo":
@@ -369,7 +401,7 @@ function redrawSummary(){
     '<p class="ct-field-help">Nessun altro asset aggiunto. Solo diritto condizionato e pick 1:1.</p>';
   $("ctTradeSummary").innerHTML="<strong>"+esc(name(owner))+" → "+esc(name(holder))+"</strong><br>"+
     esc(clause)+"<ul class=\"ct-clause-list\">"+
-    ruleDetails(kind,details.rule,details.ids).map(x=>"<li>"+esc(x)+"</li>").join("")+"</ul>"+
+    ruleDetails(originalRight?.rule_kind||kind,details.rule,details.ids).map(x=>"<li>"+esc(x)+"</li>").join("")+"</ul>"+
     "<strong>Contropartita 1:1:</strong> "+esc(pickText($("ctCounterPick").value))+
     extraHtml+
     "<br><small>Un solo accordo: se gli asset aggiuntivi falliscono, anche il diritto condizionato viene annullato.</small>";
@@ -527,17 +559,18 @@ function paintRights(){
   const panel=$("ctRightsPanel"),items=$("ctRightItems"),buyPanel=$("ctBuyRightsPanel"),buyItems=$("ctBuyRightsItems");
   if(!panel||!items||!buyPanel||!buyItems)return;
   const list=state.rights.filter(r=>["active","pending_cuts"].includes(r.status)&&(
-    same(r.grantor_team_id,myId())||same(r.holder_team_id,myId())));
+    same(r.grantor_team_id,myId())||same(r.holder_team_id,myId()))).sort((a,b)=>(a.pool_rank||1)-(b.pool_rank||1));
   const available=state.rights.filter(r=>r.status==="active"&&
     !same(r.grantor_team_id,myId())&&!same(r.holder_team_id,myId())&&
     team(r.holder_team_id)?.conference===team(myId())?.conference&&
     picksOf(myId()).some(p=>p.draft_name===r.draft_name));
   panel.hidden=!list.length&&!available.length;
   items.innerHTML=list.map(r=>
-    '<article class="ct-right-card"><header><strong>'+esc(kindLabel(r.rule_kind))+
+    '<article class="ct-right-card"><header><strong>'+esc(poolLabel(r))+
     '</strong><span class="ct-status">'+esc(r.status==="pending_cuts"?
        "In attesa di svincolo · pick riservate":"Attivo · pick vincolate")+'</span></header>'+
     '<p>Titolare: <b>'+esc(name(r.holder_team_id))+'</b> · Promesse da '+esc(name(r.grantor_team_id))+'</p>'+
+    (r.pool_rank?'<p>'+esc(ruleDetails(r.rule_kind,r.rule_spec)[0])+'</p>':'')+
     '<p>Draft '+esc(r.season)+' · '+esc(r.draft_name)+'</p>'+
     (r.status==="active"&&same(r.holder_team_id,myId())?'<div class="ct-action-row"><button type="button" data-ct-resell="'+esc(r.id)+'">📤 Vendi il diritto</button></div>':'')+'</article>'
   ).join("");
@@ -545,7 +578,7 @@ function paintRights(){
   buyItems.innerHTML=available.map(r=>{
     const original=state.offers.find(o=>same(o.id,r.source_offer_id));
     const clause=ruleDetails(r.rule_kind,r.rule_spec,original?.candidate_pick_ids||[]);
-    return '<article class="ct-right-card"><header><strong>🔐 '+esc(kindLabel(r.rule_kind))+
+    return '<article class="ct-right-card"><header><strong>🔐 '+esc(poolLabel(r))+
       '</strong><span class="ct-status">Acquistabile</span></header>'+
       '<p>Appartiene a <b>'+esc(name(r.holder_team_id))+'</b> · Pick promessa da '+
        esc(name(r.grantor_team_id))+'</p>'+
@@ -607,7 +640,7 @@ function paintConditionalHistory(){
       (o.rule_kind==="right_transfer"?state.rights.find(r=>same(r.id,o.existing_right_id)):null);
     const original=right&&o.rule_kind==="right_transfer"?
       state.offers.find(x=>same(x.id,right.source_offer_id)):null;
-    const details=original?ruleDetails(right.rule_kind,right.rule_spec,original.candidate_pick_ids):
+    const details=right&&o.rule_kind==="right_transfer"?ruleDetails(right.rule_kind,right.rule_spec,original?.candidate_pick_ids||[]):
       ruleDetails(o.rule_kind,o.rule_spec,o.candidate_pick_ids);
     const status=o.status==="accepted_pending_cuts"?"Accettata · svincoli da completare":
       right?.status==="resolved"?"Condizione risolta":
@@ -925,7 +958,8 @@ async function offerAction(event){
   }catch(err){failure("ctOfferNotice",err.message||"Impossibile completare l'operazione.");btn.disabled=false;}
 }
 function describeArchived(o){
-  const lines=ruleDetails(o.rule_kind,o.rule_spec,o.candidate_pick_ids);
+  const right=o.rule_kind==="right_transfer"&&state.rights.find(r=>same(r.id,o.existing_right_id));
+  const lines=right?ruleDetails(right.rule_kind,right.rule_spec,state.offers.find(x=>same(x.id,right.source_offer_id))?.candidate_pick_ids||[]):ruleDetails(o.rule_kind,o.rule_spec,o.candidate_pick_ids);
   lines.push(name(o.holder_team_id)+" offre "+pickText(o.counter_pick_id));
   for(const a of o.mixed_assets||[])lines.push(name(a.side==="from"?o.from_team_id:o.to_team_id)+" offre "+extraLabel(a));
   return '<p><b>Clausola di '+esc(name(o.grantor_team_id))+'</b> · '+esc(offerDescription(o))+'</p><ul>'+
