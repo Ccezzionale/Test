@@ -238,31 +238,62 @@ function poolLabel(r){
  if(!r.pool_rank&&!children.length)return kindLabel(r.rule_kind);
  return "R1 "+r.season+" · "+(r.pool_rank===2?"Seconda migliore":r.pool_rank===3?"Terza (peggiore)":"Migliore")+" delle tre";
 }
-function poolChoices(){
- for(const [side,seller,buyer] of [["Give",myId(),targetId()],["Want",targetId(),myId()]]){
-   const box=$("ctPool"+side);
-   if(!box)continue;
-   box.replaceChildren();
-   const rights=resaleRights(seller,buyer).filter(r=>r.pool_rank).sort((a,b)=>a.pool_rank-b.pool_rank);
-   for(const r of rights){
-     const btn=document.createElement("button");
-     btn.type="button";btn.className="ct-quick-pick";
-     btn.textContent=(side==="Give"?"Offri ":"Chiedi ")+poolLabel(r);
-     btn.addEventListener("click",()=>{
-       $("v2Done"+side)?.click();
-       setMode("conditional");
-       chooseResaleIntent(side==="Give"?"sell":"buy",false);
-       $("ctExistingRight").value=r.id;
-       syncResaleCounter();redrawSummary();
-       $("ctConditionalComposer").scrollIntoView({block:"start"});
-     });
-     box.append(btn);
+function poolRows(side,owner){
+ if(!owner)return [];
+ const seller=side==="give"?myId():targetId();
+ const buyer=side==="give"?targetId():myId();
+ if(!same(owner,seller))return [];
+ const allowed=resaleRights(seller,buyer);
+ return state.rights.filter(r=>r.status==="active"&&r.pool_right_id&&[2,3].includes(r.pool_rank)&&
+   same(r.holder_team_id,seller)&&Number(r.season)===Number(state.settings?.future_pick_season||2027))
+ .sort((a,b)=>a.pool_rank-b.pool_rank).map(r=>{
+   const reason=!buyer?"Scegli prima la squadra destinataria":
+    team(seller)?.conference!==team(buyer)?.conference?"Solo nella stessa Conference":
+    same(r.grantor_team_id,buyer)?"La squadra deve consegnare la pick":
+    !allowed.includes(r)?"Serve una pick libera dello stesso Draft":
+    !state.enabled?"Trade condizionate sospese":"";
+   return {kind:"pick",sortNumber:1,key:"right:"+r.id,rightId:r.id,
+    name:"R1 "+r.season+" · "+(r.pool_rank===2?"Seconda migliore":"Peggiore"),
+    reason,meta:reason||"Diritto condizionato · "+name(r.grantor_team_id)};
+ });
+}
+function openPool(side,id,give,want){
+ const selling=side==="give";
+ const row=poolRows(side,selling?myId():targetId()).find(p=>same(p.rightId,id));
+ if(!row||row.reason){alert(row?.reason||"Diritto non più disponibile.");return}
+ const buyer=selling?targetId():myId();
+ const right=state.rights.find(r=>same(r.id,id));
+ const counters=picksOf(buyer).filter(p=>p.draft_name===right.draft_name);
+ const extras=[[],[]];
+ let counter="";
+ for(const [index,items] of [give,want].entries()){
+  for(const item of items){
+   const key=item.key.replace(/^future:/,"future_pick:").replace(/^call:/,"waiver_call:");
+   if(!counter&&index===(selling?1:0)&&counters.some(p=>key==="future_pick:"+p.id)){
+    counter=key.slice("future_pick:".length);continue;
    }
-   box.hidden=!rights.length;
+   const type=key.split(":")[0];
+   if(!["player","future_pick","waiver_call"].includes(type)||
+    !extrasFor(index?"to":"from",type).some(p=>p.key===key)){
+     alert("Rimuovi "+item.name+" dalla proposta classica prima di aggiungere il diritto. Questo elemento non è disponibile nella trade condizionata.");return;
+   }
+   extras[index].push(key);
+  }
  }
+ if($("v2PreviewMessage").value.trim()&&!confirm("Il messaggio resterà nella bozza classica. Passare alla trade condizionata?"))return;
+ $("v2Done"+(selling?"Give":"Want")).click();
+ setMode("conditional");
+ chooseResaleIntent(selling?"sell":"buy",false);
+ $("ctExistingRight").value=id;
+ syncResaleCounter();
+ $("ctCounterPick").value=counter;
+ extras[0].forEach(k=>state.extraFrom.add(k));
+ extras[1].forEach(k=>state.extraTo.add(k));
+ paintMixedChoices();redrawSummary();
+ $("ctConditionalComposer").scrollIntoView({block:"start"});
 }
 function refreshCandidates(){
-  poolChoices();
+
   const owner=grantorId();
   const available=picksOf(owner);
   const pref4=available.find(p=>p.round===4&&same(p.original_team_id,owner));
@@ -685,6 +716,7 @@ async function reload(){
   ]);
   state.enabled=s.data?.enabled===true;
   refreshCandidates();paintOffers();paintRights();paintConditionalHistory();paintReviews();
+  if(window.tradePool)window.dispatchEvent(new Event("trade-pool-ready"));
 }
 function bind(){
   $("ctModeClassic").addEventListener("click",()=>setMode("classic"));
@@ -1036,6 +1068,7 @@ async function init(){
     await reload();
     refreshScope();refreshSpecificTrophy();refreshKind();setMode("classic");
     await loadExtraWaiverCalls();
+    window.tradePool={rows:poolRows,open:openPool};
     window.tradeArchiveConditional={describe:describeArchived,restore:restoreArchived};
     window.dispatchEvent(new Event("conditional-archive-ready"));
   }catch(err){console.error("Trade condizionate:",err);failure("ctFormNotice","Errore caricamento condizioni: "+(err.message||"errore sconosciuto"));}

@@ -525,8 +525,9 @@ function renderChoices(side){
   const playerOpts=state.players.filter(p=>owner && same(p.ownerId,owner)&&
       (own || allowedTeam(teamById(p.ownerId))) && !selected.some(x=>x.key===p.key));
   const extraOpts=state.extra.filter(p=>owner && same(p.ownerId,owner) && !selected.some(x=>x.key===p.key));
-  const filtered=[...playerOpts,...extraOpts]
-    .filter(x=>!search||x.name.toLocaleLowerCase("it").includes(search))
+  const rights=window.tradePool?.rows(side,owner)||[];
+  const filtered=[...playerOpts,...rights,...extraOpts]
+    .filter(x=>!search||(x.name+(x.rightId?" pick draft round 1 condizionata "+x.meta:"")).toLocaleLowerCase("it").includes(search))
     .sort(compareTradeAssets);
   const box=el(own?"v2GiveChoices":"v2WantChoices");
   box.innerHTML=!owner?'<div class="v2-empty">Scegli prima la squadra destinataria.</div>':
@@ -534,15 +535,16 @@ function renderChoices(side){
       const player=p.kind==="player";
       const family=player?mantraFamily(p):"special";
       const badge=player?role(p):(p.kind==="call"?"W":"Pick");
-      const meta=player?(p.club||"Serie A"):(p.kind==="call"?"Chiamata settimanale":"Pick draft");
-      return '<button type="button" class="v2-small-option" data-asset="'+esc(p.key)+'">'+
-        '<span class="v2-choice-badge v2-role--'+family+'">'+esc(badge)+'</span>'+
+      const meta=p.meta|| (player?(p.club||"Serie A"):(p.kind==="call"?"Chiamata settimanale":"Pick draft"));
+      return '<button type="button" class="v2-small-option" data-asset="'+esc(p.key)+'"'+(p.reason?' disabled':'')+'>'+
+        '<span class="v2-choice-badge v2-role--'+family+'">'+esc(p.rightId?"R1":badge)+'</span>'+
         '<span class="v2-choice-copy"><span class="v2-player-name-line"><strong>'+esc(p.name)+'</strong>'+tradeV2BadgesHtml(p)+'</span><small>'+esc(meta)+'</small></span>'+
-        '<span class="v2-choice-plus" aria-hidden="true">＋</span></button>';
+        '<span class="v2-choice-plus" aria-hidden="true">'+(p.reason?'🔒':'＋')+'</span></button>';
     }).join(""):
     '<div class="v2-empty">Nessun asset disponibile con questa ricerca.</div>';
   box.querySelectorAll("[data-asset]").forEach(b=>b.addEventListener("click",()=>{
     const p=filtered.find(x=>x.key===b.dataset.asset);
+    if(p?.rightId)return window.tradePool.open(side,p.rightId,state.give,state.want);
     if(p)addItem(side,p);
   }));
 }
@@ -1055,7 +1057,13 @@ async function archiveClick(event){
   }catch(err){alert(err.message||"Impossibile riformulare la proposta.");}
   finally{b.disabled=false;}
 }
+function refreshPoolPicker(){
+ if(state.me&&el("v2GiveBlock")?.classList.contains("is-open"))renderChoices("give");
+ if(state.me&&el("v2WantBlock")?.classList.contains("is-open"))renderChoices("want");
+}
+window.addEventListener("trade-pool-ready",refreshPoolPicker);
 window.addEventListener("conditional-archive-ready",()=>{
+  refreshPoolPicker();
   if(state.subtab==="archive"&&archiveRows.some(t=>t.conditional)){drawArchive();focusLinkedOffer();}
 });
 
