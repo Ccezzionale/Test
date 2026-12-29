@@ -46,21 +46,20 @@ function marketOpen(){
   return (!s.market_open_at||n>=Date.parse(s.market_open_at))&&
     (!s.market_close_at||n<=Date.parse(s.market_close_at));
 }
-function interPool(r){
- return state.settings?.active_phase==="round_robin_market"&&r?.rule_kind==="ranked"&&
-  !!r.pool_right_id&&[2,3].includes(r.pool_rank)&&Number(r.rule_spec?.round)===1;
+function isRoundRobinMarket(){
+ return state.settings?.active_phase==="round_robin_market";
 }
 function counterOptions(buyer,r){
  if(!r)return [];
  return picksOf(buyer).filter(p=>Number(p.season)===Number(r.season)&&
-   (interPool(r)||p.draft_name===r.draft_name));
+   (isRoundRobinMarket()||p.draft_name===r.draft_name));
 }
 function resaleRights(seller,buyer){
  if(!seller||!buyer)return [];
  const a=team(seller),b=team(buyer);
  if(!a||!b)return [];
  return state.rights.filter(r=>r.status==="active"&&same(r.holder_team_id,seller)&&
-  !same(r.grantor_team_id,buyer)&&(a.conference===b.conference||interPool(r))&&counterOptions(buyer,r).length);
+  !same(r.grantor_team_id,buyer)&&(a.conference===b.conference||isRoundRobinMarket())&&counterOptions(buyer,r).length);
 }
 function chooseResaleIntent(intent,autoTarget=true){
  state.resaleIntent=intent==="buy"?"buy":"sell";
@@ -257,9 +256,9 @@ function poolRows(side,owner){
    same(r.holder_team_id,seller)&&Number(r.season)===Number(state.settings?.future_pick_season||2027))
  .sort((a,b)=>a.pool_rank-b.pool_rank).map(r=>{
    const reason=!buyer?"Scegli prima la squadra destinataria":
-    team(seller)?.conference!==team(buyer)?.conference&&!interPool(r)?"Solo nella stessa Conference":
+    team(seller)?.conference!==team(buyer)?.conference&&!isRoundRobinMarket()?"Solo nella stessa Conference":
     same(r.grantor_team_id,buyer)?"La squadra deve consegnare la pick":
-    !allowed.includes(r)?(interPool(r)?"Serve una pick libera "+r.season:"Serve una pick libera dello stesso Draft"):
+    !allowed.includes(r)?(isRoundRobinMarket()?"Serve una pick libera "+r.season:"Serve una pick libera dello stesso Draft"):
     !state.enabled?"Trade condizionate sospese":"";
    return {kind:"pick",sortNumber:1,key:"right:"+r.id,rightId:r.id,
     name:"R1 "+r.season+" · "+(r.pool_rank===2?"Seconda migliore":"Peggiore"),
@@ -460,7 +459,7 @@ function redrawSummary(){
     ?"Le trade condizionate sono temporaneamente sospese dall'amministrazione."
     :!marketOpen()?"Il mercato è chiuso."
     :!targetId()?"Scegli prima una franchigia con cui trattare."
-    :team(owner)?.conference!==team(holder)?.conference&&!(kind==="right_transfer"&&interPool(originalRight))?"Tra Conference diverse puoi trasferire le R1 residue durante il Round Robin."
+    :team(owner)?.conference!==team(holder)?.conference&&!isRoundRobinMarket()?"Le trade tra Conference diverse sono disponibili nel Round Robin."
     :rankedIssue?"Seleziona almeno due pick candidate dello stesso round."
     :resaleIssue?"Nessun diritto attivo acquistabile da questa franchigia oppure manca una pick di pagamento compatibile. Usa «Vendi» o «Proponi acquisto».":"";
   if(!reason){
@@ -480,9 +479,10 @@ function conditionPayload(){
   const to=targetId();
   if(!to)throw new Error("Seleziona la franchigia destinataria.");
   if(same(owner,holder))throw new Error("La squadra che cede e quella che riceve devono essere diverse.");
-  if(team(owner)?.conference!==team(holder)?.conference&&kind!=="right_transfer")throw new Error("Tra Conference diverse puoi trasferire solo le R1 residue.");
+  if(team(owner)?.conference!==team(holder)?.conference&&!isRoundRobinMarket())throw new Error("Le trade tra Conference diverse sono disponibili nel Round Robin.");
   const counter=$("ctCounterPick").value;
   if(!counter)throw new Error("Seleziona la pick di contropartita, necessaria per il rapporto 1:1.");
+  if(!picksOf(holder).some(p=>same(p.id,counter)))throw new Error("Seleziona una pick libera della squadra che riceve il diritto.");
   const payload={p_to_team_id:to,p_grantor_team_id:owner,
     p_rule_kind:kind,p_rule_spec:{},p_candidate_pick_ids:[],p_counter_pick_id:counter,
     p_existing_right_id:null};
