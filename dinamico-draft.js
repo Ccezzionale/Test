@@ -791,7 +791,7 @@ if (slotIndex === -1) {
           traded: true,
           bonus: true,
           round: roundNumber,
-          displayRound: bonusDisplayRoundById.get(fp.id) || roundNumber,
+          displayRound: fp.notes?.startsWith("Bonus inter-conference da condizionata ") ? roundNumber : bonusDisplayRoundById.get(fp.id) || roundNumber,
           displayOrder: globalPickNumber,
           source_trade_id: fp.source_trade_id || null,
           future_pick_id: fp.id || null,
@@ -832,12 +832,14 @@ async function projectConditionalDraftRights(draft, futurePicks, statsRows=[]) {
     locks=locksResult.data||[],teams=teamsResult.data||[];
   const teamsById=new Map(teams.map(t=>[String(t.id),t]));
   const futureById=new Map(futurePicks.map(p=>[String(p.id),p]));
-  const entries=[],projectedIds=new Set();
+  const entries=[],projectedIds=new Set(),moves=[];
   for(const right of rights) {
-    const sourceOffer=offers.find(o=>String(o.id)===String(right.source_offer_id));
+    const root=right.pool_right_id?rights.find(x=>x.id===right.pool_right_id):right;
+    if(!root)continue;
+    const sourceOffer=offers.find(o=>String(o.id)===String(root.source_offer_id));
     if(!sourceOffer)continue;
     const draftName=right.draft_name||futureById.get(String(sourceOffer.counter_pick_id))?.draft_name;
-    const candidates=locks.filter(c=>c.is_locked&&String(c.right_id)===String(right.id))
+    const candidates=locks.filter(c=>c.is_locked&&String(c.right_id)===String(root.id))
       .map(c=>futureById.get(String(c.pick_id))).filter(Boolean);
     const item={right,offer:sourceOffer,candidates,chosen:null,pickNumber:null,
       draftName,status:right.status==="resolved"?"final":"pending"};
@@ -850,7 +852,7 @@ async function projectConditionalDraftRights(draft, futurePicks, statsRows=[]) {
     const counterRow=counterDraft?.find(row=>Number(row.Round)===Number(counterPick.round));
     const counterCell=counterRow?.Picks.find(cell=>String(cell.future_pick_id)===String(counterPick.id)&&!cell.bonus);
     const counterOwner=teamsById.get(String(counterPick?.owner?.id));
-    if(counterCell&&counterOwner&&
+    if(!right.pool_right_id&&counterCell&&counterOwner&&
       String(counterPick.owner.id)===String(sourceOffer.grantor_team_id)&&
       String(counterPick.original?.id)!==String(counterPick.owner.id)){
       counterCell.conditionalCounterpart={
@@ -867,7 +869,8 @@ async function projectConditionalDraftRights(draft, futurePicks, statsRows=[]) {
       draftName==="Draft Championship"?draft.championship:null;
     if(!draftRows)continue;
     const ranking=candidates.map(p=>{
-      const row=draftRows.find(r=>Number(r.Round)===Number(p.round));
+      const board=p.draft_name==="Draft Conference"?draft.league:draft.championship;
+      const row=board.find(r=>Number(r.Round)===Number(p.round));
       const cell=row?.Picks.find(x=>String(x.future_pick_id)===String(p.id)&&!x.bonus);
       return {future:p,cell,number:Number(cell?.pickNumber)};
     });
@@ -877,7 +880,7 @@ async function projectConditionalDraftRights(draft, futurePicks, statsRows=[]) {
     if(right.rule_kind==="ranked"){
       if(ranking.length<2)continue;
       ranking.sort((x,y)=>x.number-y.number);
-      selected=rule.which==="best"?ranking[0]:
+      selected=right.pool_rank?ranking[Number(right.pool_rank)-1]:rule.which==="best"?ranking[0]:
         rule.which==="worst"?ranking[ranking.length-1]:null;
     }else if(right.rule_kind==="standing"){
       const subject=teamsById.get(String(rule.subject_team_id));
@@ -926,18 +929,45 @@ async function projectConditionalDraftRights(draft, futurePicks, statsRows=[]) {
     item.pickNumber=selected.number;
     item.status="provisional";
     // SOLO modello in RAM, pick reali e vincoli in database non cambiano.
-    // La pick resta nello slot originale del Draft, anche se il logo
-    // proiettato può appartenere a un'altra franchigia.
+    const origin=teamsById.get(String(right.grantor_team_id));
+    if(origin&&origin.conference!==holder.conference){
+      item.bonus=true;
+      moves.push({item,cell:selected.cell,holder});
+    }
     selected.cell.conditionalProjection={
       rightId:right.id,holderTeam:holder.name,sourceTeam:selected.cell.originalTeam
     };
     selected.cell.source_trade_id=selected.cell.source_trade_id||"conditional:"+right.id;
+  }
+  // Evaluate every condition on the original order, then move projected bonuses.
+  for(const {item,cell,holder} of moves){
+    const from=item.chosen.draft_name==="Draft Conference"?draft.league:draft.championship;
+    const to=holder.conference==="Conference League"?draft.league:draft.championship;
+    const row=from.find(r=>r.Picks.includes(cell));
+    const dest=to.find(r=>Number(r.Round)===Number(item.chosen.round));
+    if(!row||!dest)continue;
+    row.Picks.splice(row.Picks.indexOf(cell),1);
+    Object.assign(cell,{bonus:true,traded:true,team:holder.name,ownerTeam:holder.name,
+      owner_team_id:holder.id,displayRound:Number(dest.Round),displayOrder:Number.MAX_SAFE_INTEGER});
+    dest.Picks.push(cell);
+  }
+  if(moves.length){
+    const byRight=new Map(entries.map(e=>[e.right.id,e]));
+    for(const board of [draft.league,draft.championship]){
+      let n=0;
+      for(const row of board)for(const cell of row.Picks){
+        cell.pickNumber=++n;
+        const entry=byRight.get(cell.conditionalProjection?.rightId);
+        if(entry)entry.pickNumber=n;
+      }
+    }
   }
   return {entries,offers,rights,teamsById,futureById};
 }
 function conditionalPickText(p, teamsById) {
   const original=p?.original?.name||
     teamsById?.get(String(p?.original_team_id))?.name||"franchigia";
+  if(p?.status==="converted_interconference")return "Bonus a fine R"+p.round+" "+p.season;
   return p?"R"+p.round+" "+p.season+" ("+original+")":"pick futura";
 }
 function conditionalOfferSummary(o,right,futureById,teamsById) {
@@ -1839,7 +1869,7 @@ function renderDraftTradeCard(trade) {
     const result=finalPick
       ?"✅ Esito definitivo: "+conditionalPickText(finalPick,teamsById)+" assegnata a "+holderName
       :projection?.status==="provisional"&&projection.chosen
-        ?"Se finisse oggi: Pick #"+projection.pickNumber+" · "+
+        ?projection.bonus?"Se finisse oggi: bonus a fine R"+projection.chosen.round+" → "+holderName:"Se finisse oggi: Pick #"+projection.pickNumber+" · "+
           conditionalPickText(projection.chosen,teamsById)+" → "+holderName
         :"Scelta ancora da determinare · candidate vincolate";
     conditionalHtml=`

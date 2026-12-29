@@ -20,7 +20,7 @@ const holderId=()=>$("ctGrantorSide")?.value==="theirs"?myId():targetId();
 const mySide= id=>String(id)===String(myId());
 const same=(a,b)=>String(a)===String(b);
 const locked=id=>state.locks.has(String(id));
-const pickTitle=p=>p?"R"+p.round+" "+p.season+" · "+name(p.original_team_id):"Pick futura";
+const pickTitle=p=>p?.status==="converted_interconference"?"Bonus a fine R"+p.round+" "+p.season:p?"R"+p.round+" "+p.season+" · "+name(p.original_team_id):"Pick futura";
 const kindLabel=k=>({standing:"Classifica",ranked:"Migliore / peggiore",trophy:"Premi / Trofei",right_transfer:"Rivendita diritto"})[k]||k;
 const formatDate=s=>s?new Date(s).toLocaleDateString("it-BE",{day:"2-digit",month:"short",year:"numeric"}):"";
 const failure=(id,text)=>{const box=$(id);if(!box)return;box.textContent=text||"";box.classList.toggle("is-error",!!text)};
@@ -442,6 +442,8 @@ function redrawSummary(){
     esc(clause)+"<ul class=\"ct-clause-list\">"+
     ruleDetails(originalRight?.rule_kind||kind,details.rule,details.ids).map(x=>"<li>"+esc(x)+"</li>").join("")+"</ul>"+
     "<strong>Contropartita 1:1:</strong> "+esc(pickText($("ctCounterPick").value))+
+    (team(owner)&&team(holder)&&team(owner).conference!==team(holder).conference?
+     "<p>La contropartita diventa una chiamata bonus a fine round nella Conference di chi la riceve. Quando si risolve il diritto, vale la stessa regola se il titolare e la squadra che deve consegnare la pick sono in Conference diverse.</p>":"")+
     extraHtml+
     "<br><small>Un solo accordo: se gli asset aggiuntivi falliscono, anche il diritto condizionato viene annullato.</small>";
   const rankedIssue=kind==="ranked"&&selectedCandidates().length<2;
@@ -702,7 +704,7 @@ function paintConditionalHistory(){
 
 async function reload(){
   const [p,o,r,c,s,pl,reviews]=await Promise.all([
-    supabase.from("future_draft_picks").select("id,season,draft_name,round,original_team_id,owner_team_id,pick_kind,status").eq("season",state.settings?.future_pick_season||2027).eq("status","active"),
+    supabase.from("future_draft_picks").select("id,season,draft_name,round,original_team_id,owner_team_id,pick_kind,status").eq("season",state.settings?.future_pick_season||2027).in("status",["active","converted_interconference"]),
     supabase.from("conditional_trade_offers").select("*").order("created_at",{ascending:false}).limit(150),
     supabase.from("conditional_trade_rights").select("*").order("created_at",{ascending:false}).limit(150),
     supabase.from("conditional_trade_candidates").select("pick_id,is_locked").eq("is_locked",true),
