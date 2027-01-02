@@ -1322,14 +1322,8 @@ async function sendTradeProposal() {
     theirSelectedFuturePickIds.length +
     theirSelectedWaiverCallKeys.length;
 
-  const myPlayersOut = mySelectedPlayerIds.length;
-  const myPlayersIn = theirSelectedPlayerIds.length;
-
-  const theirPlayersOut = theirSelectedPlayerIds.length;
-  const theirPlayersIn = mySelectedPlayerIds.length;
-
-  const myPlayerBalance = myPlayersIn - myPlayersOut;
-  const theirPlayerBalance = theirPlayersIn - theirPlayersOut;
+  const myPlayerBalance = countTradeOutfield(theirSelectedPlayerIds) - countTradeOutfield(mySelectedPlayerIds);
+  const theirPlayerBalance = -myPlayerBalance;
 
   let tradeWarningMessage = "";
 
@@ -1390,25 +1384,25 @@ if (mySelectedFuturePickIds.length !== theirSelectedFuturePickIds.length) {
 
      if (myPlayerBalance > 0) {
   warnings.push(
-    `La tua squadra riceverà ${myPlayerBalance} giocatore/i netto/i: dovrai svincolare ${myPlayerBalance} giocatore/i prima che la trade venga completata.`
+    `La tua squadra riceverà ${myPlayerBalance} giocatore/i di movimento in più. Dovrai svincolare ${myPlayerBalance} giocatore/i prima che la trade venga completata.`
   );
 }
 
     if (myPlayerBalance < 0) {
       warnings.push(
-        `La tua squadra cederà ${Math.abs(myPlayerBalance)} giocatore/i netto/i: riceverai ${Math.abs(myPlayerBalance)} chiamata/e compensativa/e nel waiver.`
+        `La tua squadra cederà ${Math.abs(myPlayerBalance)} giocatore/i di movimento in più. Riceverai ${Math.abs(myPlayerBalance)} chiamata/e compensativa/e nel waiver.`
       );
     }
 
     if (theirPlayerBalance > 0) {
       warnings.push(
-        `L'altra squadra riceverà ${theirPlayerBalance} giocatore/i netto/i: dovrà svincolare ${theirPlayerBalance} giocatore/i.`
+        `L'altra squadra riceverà ${theirPlayerBalance} giocatore/i di movimento in più. Dovrà svincolare ${theirPlayerBalance} giocatore/i.`
       );
     }
 
     if (theirPlayerBalance < 0) {
       warnings.push(
-        `L'altra squadra cederà ${Math.abs(theirPlayerBalance)} giocatore/i netto/i: riceverà ${Math.abs(theirPlayerBalance)} chiamata/e compensativa/e nel waiver.`
+        `L'altra squadra cederà ${Math.abs(theirPlayerBalance)} giocatore/i di movimento in più. Riceverà ${Math.abs(theirPlayerBalance)} chiamata/e compensativa/e nel waiver.`
       );
     }
 
@@ -2017,15 +2011,10 @@ async function acceptTrade(proposalId) {
 
     if (assetsError) throw assetsError;
 
-    const fromPlayerCount = (assets || []).filter(
-      asset => asset.side === "from" && asset.asset_type === "player"
-    ).length;
-
-    const toPlayerCount = (assets || []).filter(
-      asset => asset.side === "to" && asset.asset_type === "player"
-    ).length;
-
-    const receiverPlayerBalance = fromPlayerCount - toPlayerCount;
+    const outfieldFor = side => countTradeOutfield((assets || [])
+      .filter(asset => asset.side === side && asset.asset_type === "player")
+      .map(asset => asset.asset_id));
+    const receiverPlayerBalance = outfieldFor("from") - outfieldFor("to");
     const waiverCallAssetIds = new Set(
       (assets || [])
         .filter(asset => asset.asset_type === "waiver_call")
@@ -2041,7 +2030,7 @@ async function acceptTrade(proposalId) {
 
     if (!isDraftPhase() && receiverPlayerBalance > 0) {
       confirmMessage =
-        `Questa trade ti farà ricevere ${receiverPlayerBalance} giocatore/i netto/i. ` +
+        `Questa trade ti farà ricevere ${receiverPlayerBalance} giocatore/i di movimento in più. ` +
         `Dopo l'accettazione dovrai svincolare ${receiverPlayerBalance} giocatore/i per completarla. Confermi?`;
     }
 
@@ -2108,7 +2097,7 @@ const cuttablePlayers = allPickedPlayers
 
     const isNormalU21 = player.is_u21_slot === true;
 
-    return (isMine || isIncoming) && !isOutgoing && !isNormalU21;
+    return (isMine || isIncoming) && !isOutgoing && !isNormalU21 && !isTradeGoalkeeper(player);
   })
   .map(player => ({
     ...player,
@@ -2224,6 +2213,11 @@ function countSelectedNormalU21Players(selectedPlayerIds) {
   }).length;
 }
 
+
+// I portieri vengono trasferiti per blocco, senza generare tagli o compensative.
+function countTradeOutfield(ids) {
+  return ids.filter(id => !isTradeGoalkeeper(getTradePlayerById(id))).length;
+}
 
 function isTradeGoalkeeper(player) {
   if (!player) return false;
